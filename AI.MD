@@ -93,7 +93,8 @@
 | 60 | 2026-11-26 | `docs/plan.md`、`AI.MD`（根目录 `plan.md` 同步） | 回填第 59 条盘点提交的真实哈希 `2b52a80`，新增本记录并更新 AI/总提交计数为 29 / 59 | 是 | 未改代码；哈希、两份 plan SHA-256、LF 行尾与 `git diff --check` 复核通过；**未上板**（纯文档） | `de2aa5b` |
 | 61 | 2026-11-26 | `Core/Src/proto_app.c`、`README.md`、`docs/完工前总排查_2026-11-24.md`、`docs/plan.md`、`AI.MD` | 修上电回零取消语义：0x31 / 0x33 START 在校验通过后清 `s_boot_home_pending`（避免 500 ms 后自动回零顶掉标定）；未知 0x21 改为直接 `return`，不再误清调试与待执行回零 | 是 | Debug `exit=0` 46576 B / 71.07%、Release `exit=0` 44304 B / 67.60%；**未上板**（改的是协议状态机） | `19bd45c` |
 | 62 | 2026-11-29 | `CMakeLists.txt`、`rm_arm.ioc`、`Core/Inc`/`Core/Src` 应用与驱动、`USB_DEVICE/App`、`tests/arm_base_cal_selftest.c` | 用户：“仓库快该验收了……先提交仓库吧，虽然还有部分没检验”。提交当前 Blue Pill 固件快照：I²C1/I²C2 拆分、TIM2 PA0–PA3、PB0 上电模式、正常启动 CDC 回退、J1 七点 LUT、急停四路 PWM 失能；`Core/Inc/arm_cfg.h` 的用户既有注释按约定排除 | 是 | Debug/Release `--clean-first` 均 `exit=0`；FLASH 46212/44044 B，RAM 8624 B；8 套主机单测 28/40/21/33/16/53/1622/8 全过；**未烧录、未上板**，板上最后确认仍为 12:31 PB0 回退版 | `9b95e8c` |
-| 63 | 2026-11-29 | `README.md`、`COST.md`、`.gitignore`、`docs/ACCEPTANCE_REVIEW_2026-11-29.md`、`docs/SCHEMATIC_CHECKLIST_2026-11-29.md`、`docs/design_spec_5_3_draft_2026-11-29.md`、`docs/power_interface_safety_checklist_draft_2026-11-29.md`、`docs/AS5600_零点标定_实操.md`、`docs/T1_角度脉宽映射_说明.md`、设计/检查表 DOCX+PDF、系统框图/插补/优先级/状态图、`AI.MD`、`docs/plan.md` | 按用户“快把任务书要求的资料和 README 写好让我审一下”整理验收快照：README 改为逐项状态导航；补 BOM 与原理图标注检查表；设计说明/安全检查表保留草稿状态；重写 J1 七点标定与 T1 脉宽手册；明确金额、官方原理图、实测值、视频与上板回归缺口 | 是 | 文档链接、文件清单、`git diff --check`、DOCX/PDF 页数与文字层检查；从 `9b95e8c` 导出干净归档，Debug/Release `--clean-first` 与 8 套主机单测通过；**未烧录、未上板**，未虚构金额/测量 | **本条** |
+| 63 | 2026-11-29 | `README.md`、`COST.md`、`.gitignore`、`docs/ACCEPTANCE_REVIEW_2026-11-29.md`、`docs/SCHEMATIC_CHECKLIST_2026-11-29.md`、`docs/design_spec_5_3_draft_2026-11-29.md`、`docs/power_interface_safety_checklist_draft_2026-11-29.md`、`docs/AS5600_零点标定_实操.md`、`docs/T1_角度脉宽映射_说明.md`、设计/检查表 DOCX+PDF、系统框图/插补/优先级/状态图、`AI.MD`、`docs/plan.md` | 按用户“快把任务书要求的资料和 README 写好让我审一下”整理验收快照：README 改为逐项状态导航；补 BOM 与原理图标注检查表；设计说明/安全检查表保留草稿状态；重写 J1 七点标定与 T1 脉宽手册；明确金额、官方原理图、实测值、视频与上板回归缺口 | 是 | 文档链接、文件清单、`git diff --check`、DOCX/PDF 页数与文字层检查；从 `9b95e8c` 导出干净归档，Debug/Release `--clean-first` 与 8 套主机单测通过；**未烧录、未上板**，未虚构金额/测量 | `fdc9961` |
+| 64 | 2026-11-29 | `AI.MD`、`docs/plan.md` | 回填第 63 条真实提交哈希，订正历史缺标数量与 `11b2b08` 状态，更新状态板 HEAD 与待整改口径 | 是 | `git log/show`、reflog 与 tree 对照；Markdown 链接与 `git diff --check`；**未烧录、未上板** | **本条** |
 
 ---
 
@@ -166,7 +167,8 @@
 - **2026-11-26 状态板盘点**：第 59 条 `2b52a80` 与第 60 条哈希回填各补 1 条；含本笔回填提交，当时为 **29 条 AI 标注 / 59 条总提交**。
 - **2026-11-26 回零取消修补**：第 61 条补 1 条；含本笔回填，当时为 **31 条 AI 标注 / 61 条总提交**。
 - **2026-11-29 固件快照**：第 62 条 `9b95e8c` 补 1 条，当前为 **32 条 AI 标注 / 62 条总提交**。
-- **2026-11-29 验收资料**：第 63 条再补 1 条，含本笔为 **33 条 AI 标注 / 63 条总提交**。
+- **2026-11-29 验收资料**：第 63 条再补 1 条，含本笔为 **33 条 AI 标注 / 63 条总提交**，提交为 `fdc9961`。
+- **2026-11-29 哈希回填**：第 64 条再补 1 条，含本笔为 **34 条 AI 标注 / 64 条总提交**。
 - **历史缺口实测**：截至固件快照 `9b95e8c`，62 条提交中 **30 条缺尾行**，对应第 1～29 条与第 52 条 `98037d1`。这是已知合规缺口；为保留真实历史，不做 amend/rebase/force-push。
 - **reflog 可见的后续 amend**：`76e21be→43a9a46→e18842e`、`bb99050→de2aa5b`、`6b1610e→19bd45c`。这些旧哈希对应的树与最终树不同，不能描述成“只改 message”；当前记录只保留最终有效哈希，不恢复或隐藏中间对象。
   此后每一笔提交都必须在 message 末尾带 `AI:` / `Verified:` 两行。
