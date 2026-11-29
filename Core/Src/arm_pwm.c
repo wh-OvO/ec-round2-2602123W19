@@ -21,28 +21,32 @@
   ******************************************************************************
   */
 
-#include "main.h"        /* HAL、htim2 所在的头文件 */
+#include "main.h"        /* HAL、htim2 所在的头文件；四路 PWM 共用 TIM2 */
 #include "arm_cfg.h"
 #include "arm_pwm.h"
 
 /* main.c 里定义的定时器句柄，这里只声明不定义 */
 extern TIM_HandleTypeDef htim2;
 
-/* 关节编号 → TIM2 通道。顺序必须和 g_arm_joint[] / 引脚表一致。
+/* 关节编号 → 定时器 / 通道。顺序必须和 g_arm_joint[] / 引脚表一致。
  *
- * TIM2 走**全重映射**（main.c 的 MX_GPIO_Init() 里写
- * __HAL_AFIO_REMAP_TIM2_ENABLE()），通道号不变，只是出脚变了：
+ *     J1 TIM2_CH1 → PA0      J2 TIM2_CH2 → PA1
+ *     J3 TIM2_CH3 → PA2      J4 TIM2_CH4 → PA3
  *
- *     J1 TIM2_CH1 → PA15      J2 TIM2_CH2 → PB3
- *     J3 TIM2_CH3 → PB10      J4 TIM2_CH4 → PB11
- *
- * PA0/PA1 是按键和 LED，不能用；改脚必须同步改这里和 arm_cfg.c 的对照表。 */
+ * 四路 PWM 全部走 STM32F103 的 TIM2 默认映射，不启用任何 Remap；
+ * PB10/PB11 只留给 AS5600 的 I²C2，PB8/PB9 不再用作 PWM。
+ * 改脚必须同步改这里、arm_cfg.c 的对照表和 CubeMX。 */
+static TIM_HandleTypeDef *const s_timer[ARM_JOINT_NUM] =
+{
+  &htim2, &htim2, &htim2, &htim2
+};
+
 static const uint32_t s_channel[ARM_JOINT_NUM] =
 {
-  TIM_CHANNEL_1,   /* J1 → PA15（全重映射） */
-  TIM_CHANNEL_2,   /* J2 → PB3  */
-  TIM_CHANNEL_3,   /* J3 → PB10 */
-  TIM_CHANNEL_4,   /* J4 → PB11 */
+  TIM_CHANNEL_1,   /* J1 → PA0 */
+  TIM_CHANNEL_2,   /* J2 → PA1 */
+  TIM_CHANNEL_3,   /* J3 → PA2 */
+  TIM_CHANNEL_4,   /* J4 → PA3 */
 };
 
 /* ------------------------------------------------------------------------- */
@@ -50,7 +54,7 @@ static const uint32_t s_channel[ARM_JOINT_NUM] =
 /* ------------------------------------------------------------------------- */
 static void arm_write_ccr(uint8_t joint, uint16_t ccr)
 {
-  __HAL_TIM_SET_COMPARE(&htim2, s_channel[joint], ccr);
+  __HAL_TIM_SET_COMPARE(s_timer[joint], s_channel[joint], ccr);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -103,7 +107,7 @@ void arm_init(void)
   /* 第二步：启动四个通道 */
   for (j = 0; j < ARM_JOINT_NUM; j++)
   {
-    (void)HAL_TIM_PWM_Start(&htim2, s_channel[j]);
+    (void)HAL_TIM_PWM_Start(s_timer[j], s_channel[j]);
   }
 
   /* 第三步：按各自的上电脉宽再走一遍
@@ -204,7 +208,7 @@ float arm_get_deg(uint8_t joint)
 
   const arm_joint_cfg_t *c = &g_arm_joint[joint];
 
-  const uint16_t ccr = (uint16_t)__HAL_TIM_GET_COMPARE(&htim2, s_channel[joint]);
+  const uint16_t ccr = (uint16_t)__HAL_TIM_GET_COMPARE(s_timer[joint], s_channel[joint]);
   const int32_t  us  = (int32_t)ARM_PWM_CCR_TO_US(ccr);
 
   const int32_t span_us  = (int32_t)c->us_at_deg_max - (int32_t)c->us_at_deg_min;
@@ -240,7 +244,7 @@ uint16_t arm_get_us(uint8_t joint)
 
   /* 直接读比较寄存器再换算回 µs —— 读的是芯片里的真实值，
    * 不是软件缓存的"我以为写进去的值"。这样上位机看到的就是硬件现状。 */
-  const uint16_t ccr = (uint16_t)__HAL_TIM_GET_COMPARE(&htim2, s_channel[joint]);
+  const uint16_t ccr = (uint16_t)__HAL_TIM_GET_COMPARE(s_timer[joint], s_channel[joint]);
 
   return ARM_PWM_CCR_TO_US(ccr);
 }
@@ -257,10 +261,10 @@ void arm_output_enable(uint8_t joint, uint8_t enable)
 
   if (enable != 0u)
   {
-    (void)HAL_TIM_PWM_Start(&htim2, s_channel[joint]);
+    (void)HAL_TIM_PWM_Start(s_timer[joint], s_channel[joint]);
   }
   else
   {
-    (void)HAL_TIM_PWM_Stop(&htim2, s_channel[joint]);
+    (void)HAL_TIM_PWM_Stop(s_timer[joint], s_channel[joint]);
   }
 }

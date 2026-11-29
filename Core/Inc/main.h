@@ -60,9 +60,9 @@ void Error_Handler(void);
 
 /* Private defines -----------------------------------------------------------*/
 #define KEY_Pin GPIO_PIN_0
-#define KEY_GPIO_Port GPIOA
-#define LED_Pin GPIO_PIN_1
-#define LED_GPIO_Port GPIOA
+#define KEY_GPIO_Port GPIOB
+#define LED_Pin GPIO_PIN_13
+#define LED_GPIO_Port GPIOC
 
 /* USER CODE BEGIN Private defines */
 

@@ -26,8 +26,7 @@
   *            MPU6050 INT → 不接（本工程轮询，不用中断）
   *
   *          SDA/SCL 各需要 4.7kΩ 上拉到 3.3V。**很多 GY-521 模块自带 4.7k**，#已经自带了用不着#
-  *          但模块上那两个电阻是给模块自己的；总线上一共两套上拉会偏小，
-  *          一般仍能工作（400kHz 下 2.2k 左右），不放心就拆掉模块上的。
+  *          AS5600 已改接独立 I²C2，本总线上只保留 MPU6050 自己的 4.7kΩ。
   *
   * @note    **安装方向**（决定 pitch 的符号和轴）
   *
@@ -104,7 +103,7 @@ extern "C" {
 #endif
 
 /* 采样周期：和状态帧 / 插补节拍一致，50Hz。
- * 不要小于 20ms：I²C 一次读 14 字节在 400kHz 下约 0.4ms，
+ * 不要小于 20ms：I²C 一次读 14 字节在 100kHz 下约 1.6ms，
  * 但主循环里还有协议和舵机，给总线留点空。 */
 #define MPU6050_TICK_MS          20u
 
@@ -238,3 +237,48 @@ void mpu6050_calib_get_bias(float *bx, float *by, float *bz);
 #endif
 
 #endif /* MPU6050_H */
+
+
+
+
+// ------------------------------------------------------------------------------------------
+//  栈顶计算
+// /* Highest address of the user mode stack */
+// _estack = ORIGIN(RAM) + LENGTH(RAM);    /* ← 修复①：ORIGIN() → ORIGIN(RAM) */
+
+// .data 输出段
+// .data :
+// {
+//   . = ALIGN(4);
+//   _sdata = .;
+//   *(.data)
+//   *(.data*)
+
+//   . = ALIGN(4);
+//   _edata = .;
+// } >RAM AT> FLASH  /* ← 修复②：} > AT> FLASH → } >RAM AT> FLASH */
+
+// .bss 输出段
+// .bss :
+// {
+//   _sbss = .;
+//   __bss_start__ = _sbss;
+//   *(.bss)
+//   *(.bss*)
+//   *(COMMON)
+
+//   . = ALIGN(4);
+//   _ebss = .;
+//   __bss_end__ = _ebss;
+// } >RAM  /* ← 修复③：} > → } >RAM */
+
+// heap/stack 输出段
+// ._user_heap_stack :
+// {
+//   . = ALIGN(8);
+//   PROVIDE ( end = . );
+//   PROVIDE ( _end = . );
+//   . = . + _Min_Heap_Size;
+//   . = . + _Min_Stack_Size;
+//   . = ALIGN(8);
+// } >RAM  /* ← 修复④：} > → } >RAM */

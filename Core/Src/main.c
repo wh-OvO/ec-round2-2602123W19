@@ -18,17 +18,11 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-#include "usb_device.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include <stdio.h>
-#include "arm_pwm.h"       /* T1: arm_init() / arm_set_deg() */
-#include "arm_joint.h"     /* T2: arm_joint_init() / 关节执行层（底座闭环） */
-#include "arm_cfg.h"       /* T1: 标定表 g_arm_joint[] 与时基宏 */
-#include "mpu6050.h"       /* T4: MPU6050 姿态传感器（I²C1，400kHz） */
-#include "proto_app.h"     /* T5a: proto_app_init() / proto_app_poll() */
-#include "usbd_cdc_if.h"   /* 逃课日志：按住 PA0 上电，CDC 直接输出文本（见 usb_log_mode） */
+#include "app.h"           /* 应用层唯一入口：app_init() / app_poll() */
+#include "app_cfg.h"       /* I²C1/I²C2 时钟频率（CubeMX 初始化与自检共用） */
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -38,12 +32,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define FW_NAME          "rm_arm"
-#define FW_VERSION       "0.2.0"
-
-/* 注意：脉宽 / 角度 / 时基这些数字**不在这里**，
- * 按任务书 T1 的要求全部集中在 Core/Inc/arm_cfg.h。 */
-#define KEY_DEBOUNCE_MS  20u                       /* 按键消抖时间 */
+/* 应用层常量已集中到 app_cfg.h；舵机参数仍只出现在 arm_cfg.h。 */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -53,6 +42,7 @@
 
 /* Private variables ---------------------------------------------------------*/
 I2C_HandleTypeDef hi2c1;
+I2C_HandleTypeDef hi2c2;
 
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim3;
@@ -60,9 +50,7 @@ TIM_HandleTypeDef htim3;
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-/* main.c 刻意**不**声明 hUsbDeviceFS：
- * CDC 端点归协议层独占（proto_link.c），这里连指针都拿不到，
- * 一旦手滑写了 CDC 调用就变成编译错误，而不是运行时的隐性污染。 */
+/* 应用层日志与 CDC 启动窗口已迁移到 app_log.c / app_startup.c。 */
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -72,308 +60,16 @@ static void MX_I2C1_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_USART1_UART_Init(void);
+static void MX_I2C2_Init(void);
+void MX_USB_DEVICE_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
-/* 定义在 usb_device.c（CubeMX 生成），这里只声明 */
-extern USBD_HandleTypeDef hUsbDeviceFS;
-
-/* I²C1 速率 = 400 kHz（任务书 T4 要求，.ioc 里也是 Fast Mode）。
- * 15~20cm 长杜邦线偶发 NACK 是已知风险：靠短排线/加大上拉解决，不靠降速掩盖。
- * 只动这一个宏 —— 生成区保持 CubeMX 原样，见 MX_I2C1_Init 的 USER CODE 2。 */
-#define ARM_I2C1_CLOCK_HZ   400000u
-
-/* ---------------- 日志输出：**只走 USART1** ----------------
- * ⚠️ 绝对不要把日志写进 USB CDC。
- *
- * 原因：CDC 是给上位机的**协议字节流**，上位机按帧头 0xA5 同步、按长度字段切包。
- * 一旦掺进任何文本：
- *     A5 10 13 84 03 ... 5B 54 31 5D ...     ← "[T1]" 混进帧中间
- *     长度字段声明 19 字节，凑齐后 CRC 必然不符
- *     → 上位机丢 1 字节重新同步 → 帧视图标红 → 丢帧统计暴涨
- *
- * 规则：**一个端点只能有一个主人**。
- *   CDC 端点由协议层独占（proto_link.c），日志只走 USART1 —— 物理上是另一根线，
- *   怎么打都不会碰到协议字节流。
- *
- * 代价：手上没有 USB-TTL 时看不到这些输出。这是有意的取舍：
- *       调试信息看不到可以忍，协议被污染不行。
- */
-
-#define LOG_BUF_SIZE   160u
-
-static char     s_log_buf[LOG_BUF_SIZE];
-static uint16_t s_log_len = 0;
-
-static void log_flush(void)
-{
-  if (s_log_len == 0u)
-  {
-    return;
-  }
-
-  /* 50ms 超时：115200 下一行 100 字节约 8.7ms；没接线也只是空等，不会死锁 */
-  (void)HAL_UART_Transmit(&huart1, (uint8_t *)s_log_buf, s_log_len, 50);
-
-  s_log_len = 0u;
-}
-
-/* newlib 的 printf 最终会一个字符一个字符调到这里
- * （链路：printf → _write() in syscalls.c → __io_putchar()） */
-int __io_putchar(int ch)
-{
-  if (s_log_len >= (LOG_BUF_SIZE - 1u))
-  {
-    log_flush();                     /* 缓冲区满，先冲出去 */
-  }
-
-  s_log_buf[s_log_len++] = (char)ch;
-
-  if (ch == '\n')
-  {
-    log_flush();                     /* 一行结束立刻发，保证及时可见 */
-  }
-
-  return ch;
-}
-
-/* ---------------- 本次复位原因 ---------------- */
-static const char *reset_cause_str(void)
-{
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_PORRST)  != RESET) return "POR/PDR 上电复位";
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_PINRST)  != RESET) return "NRST 外部复位脚";
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_SFTRST)  != RESET) return "SW 软件复位";
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) != RESET) return "IWDG 独立看门狗";
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_WWDGRST) != RESET) return "WWDG 窗口看门狗";
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_LPWRRST) != RESET) return "LPWR 低功耗复位";
-  return "未识别";
-}
-
-/* ---------------- 启动横幅 ----------------
- * 只在 t0_setup() 里调用一次：此时 MX_USART1_UART_Init() 已经跑过，
- * 而 __HAL_RCC_CLEAR_RESET_FLAGS() 还没跑。
- *
- * ⚠️ 两条容易误会的点（改之前先读这里）：
- *   1. 日志**只走 USART1，不走 USB CDC**。理由见文件头 92~96 行：
- *      宁可看不见调试信息，也绝不能让日志字节混进协议字节流。
- *      所以"USB 连上之后补发一遍横幅"这种行为**不存在** ——
- *      插着 USB 线是看不见任何东西的，想看必须接串口（PA9，115200）。
- *   2. 复位源标志只能读一次（读完就在 t0_setup 末尾清掉了），
- *      所以缓存进 s_reset_cause。缓存 + "只在第一次真正读"的写法
- *      让这个函数即使将来被调用两次也不会打出"未识别"。
- */
-static const char *s_reset_cause = NULL;
-
-static void print_banner(void)
-{
-  if (s_reset_cause == NULL)
-  {
-    s_reset_cause = reset_cause_str();   /* 只在第一次真正读标志位 */
-  }
-
-  printf("\r\n==============================\r\n");
-  printf(" 工程名 : %s  v%s\r\n", FW_NAME, FW_VERSION);
-  printf(" 芯片   : STM32F103C8T6 (64K Flash / 20K RAM)\r\n");
-  printf(" SYSCLK : %lu Hz\r\n", (unsigned long)HAL_RCC_GetSysClockFreq());
-  printf(" HCLK   : %lu Hz\r\n", (unsigned long)HAL_RCC_GetHCLKFreq());
-  printf(" PCLK1  : %lu Hz\r\n", (unsigned long)HAL_RCC_GetPCLK1Freq());
-  printf(" PCLK2  : %lu Hz\r\n", (unsigned long)HAL_RCC_GetPCLK2Freq());
-  printf(" USB    : 48 MHz\r\n");
-  printf(" 复位源 : %s\r\n", s_reset_cause);
-  printf(" PWM    : TIM2 4ch @ 50Hz, tick=%u Hz, CCR=%u~%u (中位 %u)\r\n",
-         (unsigned)ARM_PWM_TICK_HZ,
-         (unsigned)ARM_PWM_US_TO_CCR(SERVO_US_NOMINAL_MIN),
-         (unsigned)ARM_PWM_US_TO_CCR(SERVO_US_NOMINAL_MAX),
-         (unsigned)ARM_PWM_US_TO_CCR(SERVO_US_HOME));
-
-  /* 把标定表打出来，改完 arm_cfg.c 一眼能确认烧进去的是不是新值 */
-  printf(" 关节标定表 (改 Core/Src/arm_cfg.c):\r\n");
-  {
-    uint8_t j;
-    for (j = 0; j < ARM_JOINT_NUM; j++)
-    {
-      printf("   [%u] %s  %d~%d deg  home %d  %u~%u us\r\n",
-             (unsigned)j,
-             g_arm_joint[j].name,
-             (int)g_arm_joint[j].deg_min,
-             (int)g_arm_joint[j].deg_max,
-             (int)g_arm_joint[j].deg_home,
-             (unsigned)g_arm_joint[j].us_at_deg_min,
-             (unsigned)g_arm_joint[j].us_at_deg_max);
-    }
-  }
-
-  printf("==============================\r\n");
-  printf("[T1] 就绪: 四路 PWM 已输出中位；标定见 docs/T1_角度脉宽映射_说明.md\r\n");
-
-  /* T4：上电探测结果。没装也不影响舵机 —— 见 mpu6050.h 里 MPU6050_REQUIRED */
-  if (mpu6050_present() != 0u)
-  {
-    /* 不写死 WHO_AM_I=0x68：probe 接受 0x68/0x70/0x71 三种克隆片。
-     * 速率按宏打印，和实际重配值永远一致（不要再手写死数字）。 */
-    printf("[T4] MPU6050 在线 (±2g/±500dps, 50Hz, I2C1 %ukHz)\r\n",
-           (unsigned)(ARM_I2C1_CLOCK_HZ / 1000u));
-  }
-  else
-  {
-    printf("[T4] MPU6050 未检测到（pitch 填 0，其余功能照常；见 docs/T4_MPU6050_说明.md）\r\n");
-  }
-}
-
-/* ---------------- T0 上电自检 ---------------- */
-static void t0_setup(void)
-{
-  /* LED 先灭（Blue Pill：PA1 外接 LED，低电平点亮） */
-  HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, GPIO_PIN_SET);
-
-  setvbuf(stdout, NULL, _IONBF, 0);   /* 关掉缓冲，插上串口就能看到 */
-
-  /* 四路 PWM：交给 T1 模块，脉宽/角度参数全在 arm_cfg.h */
-  arm_init();
-
-  /* 关节执行层：决定哪个关节走闭环（底座 360°）、哪个直通。
-   * 必须在 arm_init() 之后 —— 它内部要往 CCR 写零位脉宽。 */
-  arm_joint_init();
-
-  /* T4 姿态传感器：探测 MPU6050（WHO_AM_I 接受 0x68/0x70/0x71）+ 配量程/滤波/采样率。
-   * 此时 MX_I2C1_Init() 已经跑过，I2C1 是 ARM_I2C1_CLOCK_HZ（当前 400kHz）。
-   * 内部有约 110ms 的软复位等待，只在启动时做一次。 */
-  (void)mpu6050_init();
-
-  print_banner();
-
-  /* 打印完再清标志，否则下次读到的是被清掉的状态 */
-  __HAL_RCC_CLEAR_RESET_FLAGS();
-}
-
-/* ---------------- USB 配置完成检测 ----------------
- * 说明：这里**不**碰 CDC。日志只走 USART1（见文件头 log_flush 的注释），
- *       所以不存在"USB 连上后补发横幅"这回事 —— 想看得接 USB-TTL。
- */
-
-/* ---------------- 20ms 消抖按键：返回 1 = 刚按下 ---------------- */
-static uint8_t key_scan(void)
-{
-  static uint8_t  stable   = 0;   /* 稳定态 0=松开 1=按下 */
-  static uint8_t  raw_prev = 0;
-  static uint32_t t_edge   = 0;
-
-  /* ★ PA0 外接按键：**按下接 3V3**，10k 下拉（CubeMX 里 KEY 也配成
-   *   GPIO_PULLDOWN 兜底），所以"按下"读到的是 GPIO_PIN_SET。
-   *   如果换成接地按键 + 内部上拉，这一行必须翻成 GPIO_PIN_RESET，
-   *   否则按键逻辑整个反掉。线没插好时引脚被下拉，稳定读"松开"。 */
-  uint8_t  raw = (HAL_GPIO_ReadPin(KEY_GPIO_Port, KEY_Pin) == GPIO_PIN_SET) ? 1u : 0u;
-  uint32_t now = HAL_GetTick();
-
-  if (raw != raw_prev)          /* 电平刚变，重新计时 */
-  {
-    raw_prev = raw;
-    t_edge   = now;
-    return 0;
-  }
-
-  if ((raw != stable) && ((now - t_edge) >= KEY_DEBOUNCE_MS))
-  {
-    stable = raw;               /* 稳定了才认 */
-    if (stable)
-    {
-      return 1u;                /* 只在按下沿给一次事件 */
-    }
-  }
-  return 0;
-}
-
-/* ---------------- T0 主循环体 ---------------- */
-static void t0_loop(void)
-{
-  static uint8_t  led_on  = 0;   /* 逻辑亮灭；PA1=LED，低电平点亮 */
-  static uint32_t t_blink = 0;
-
-  /* T0 原文：「LED 以 1Hz 闪烁，按键能翻转 LED 状态」。
-   * 1Hz = 每 500ms 翻转一次；按键翻转叠加在闪烁之上并重置计时，
-   * 按下的瞬间一定看得到变化，不会被下一拍闪回去。 */
-  if ((HAL_GetTick() - t_blink) >= 500u)
-  {
-    t_blink = HAL_GetTick();
-    led_on  = (uint8_t)!led_on;
-    HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, led_on ? GPIO_PIN_RESET : GPIO_PIN_SET);
-  }
-
-  if (key_scan())
-  {
-    led_on  = (uint8_t)!led_on;
-    t_blink = HAL_GetTick();      /* 重置闪烁相位，按下后至少亮/灭满 500ms */
-    HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, led_on ? GPIO_PIN_RESET : GPIO_PIN_SET);
-    /* 脚名跟 main.h 的 KEY_GPIO_Port / KEY_Pin 走。
-     * 换板改引脚时，这行字符串里的 "PA0" 也要跟着改，不然日志会骗人。 */
-    printf("[T0] PA0 按下 -> LED %s\r\n", led_on ? "ON" : "OFF");
-  }
-}
-
-/* ---------------- “没有 USB-TTL”时的文本日志逃课模式 ----------------
- * 进入：按住 PA0 再上电/复位。USB CDC 不跑协议，直接输出人可读文本，
- *       用任意串口助手打开“USB 串行设备”对应的 COM 就能看（波特率随便填）。
- * 退出：松开按键再复位一次，恢复正常的二进制协议。
- *
- * 为什么不把日志混进正常模式：CDC 是上位机的协议字节流，混文本会让按 0xA5
- * 同步的上位机收到脏字节（见文件头“日志只走 USART1”的说明）。所以单独开一个
- * 上电窗口，鱼和熊掌分开。
- *
- * 主机 5 秒内没枚举成功就直接返回、照常启动 —— 避免“按住键就卡死”。 */
-static void cdc_write_text(const char *s, int n)
-{
-  uint32_t t0;
-
-  if (n <= 0) { return; }
-  t0 = HAL_GetTick();
-  while (CDC_Transmit_FS((uint8_t *)s, (uint16_t)n) != USBD_OK)
-  {
-    if ((HAL_GetTick() - t0) > 20u) { return; }   /* 主机没在读，丢掉这一行 */
-    HAL_Delay(1u);
-  }
-}
-
-static void usb_log_mode(void)
-{
-  char line[256];
-  uint32_t t_wait;
-  int n;
-
-  t_wait = HAL_GetTick();
-  while ((HAL_GetTick() - t_wait) < 5000u)
-  {
-    if (hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED) { break; }
-    HAL_Delay(10u);
-  }
-  if (hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED) { return; }
-
-  /* 只做一次探测，后面每行打印结果 */
-  (void)mpu6050_init();
-
-  /* 全 ASCII：串口助手默认多是 GBK，发 UTF-8 中文会变乱码 */
-  n = snprintf(line, sizeof line,
-               "\r\n[USB-LOG] text debug mode (hold PA0 during reset)\r\n"
-               "Open the 'USB Serial Device' COM port, any baud rate.\r\n"
-               "Release the key and reset -> back to binary protocol.\r\n");
-  cdc_write_text(line, n);
-
-  while (1)
-  {
-    n = snprintf(line, sizeof line,
-                 "[%8lu ms] LED=%s  MPU6050=%s\r\n",
-                 (unsigned long)HAL_GetTick(),
-                 (HAL_GPIO_ReadPin(LED_GPIO_Port, LED_Pin) == GPIO_PIN_RESET) ? "ON " : "OFF",
-                 (mpu6050_present() != 0u) ? "yes" : "no");
-    cdc_write_text(line, n);
-    HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
-    HAL_Delay(500u);
-  }
-}
-
+/* PB0 模式选择、自检、日志、按键和协议编排已拆分到 app 启动模块。
+ * 本文件只保留 CubeMX 生成的外设初始化，避免业务逻辑继续堆在入口里。 */
 /* USER CODE END 0 */
 
 /**
@@ -409,15 +105,10 @@ int main(void)
   MX_TIM2_Init();
   MX_TIM3_Init();
   MX_USART1_UART_Init();
+  MX_I2C2_Init();
   MX_USB_DEVICE_Init();
   /* USER CODE BEGIN 2 */
-  /* 逃课：复位时按住 PA0 -> CDC 输出文本日志；正常上电不进入 */
-  if (HAL_GPIO_ReadPin(KEY_GPIO_Port, KEY_Pin) == GPIO_PIN_SET)
-  {
-    usb_log_mode();
-  }
-  t0_setup();
-  proto_app_init();          /* T5a: 协议层就绪（先 arm_init 再初始化协议，顺序不能反） */
+  app_init();                /* PB0 模式选择 / 自检 / 协议初始化，全部收口到 app.c */
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -427,8 +118,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    t0_loop();
-    proto_app_poll();        /* T5a: 收支协议帧、按 50Hz 上报状态、1Hz 心跳 */
+    app_poll();              /* 按键/LED 维护 + 二进制协议轮询 */
   }
   /* USER CODE END 3 */
 }
@@ -441,7 +131,6 @@ void SystemClock_Config(void)
 {
   RCC_OscInitTypeDef RCC_OscInitStruct = {0};
   RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
-  RCC_PeriphCLKInitTypeDef PeriphClkInit = {0};
 
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
@@ -471,12 +160,6 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
-  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_USB;
-  PeriphClkInit.UsbClockSelection = RCC_USBCLKSOURCE_PLL_DIV1_5;
-  if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInit) != HAL_OK)
-  {
-    Error_Handler();
-  }
 }
 
 /**
@@ -495,7 +178,7 @@ static void MX_I2C1_Init(void)
 
   /* USER CODE END I2C1_Init 1 */
   hi2c1.Instance = I2C1;
-  hi2c1.Init.ClockSpeed = 400000;
+  hi2c1.Init.ClockSpeed = 100000;
   hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
   hi2c1.Init.OwnAddress1 = 0;
   hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
@@ -509,8 +192,7 @@ static void MX_I2C1_Init(void)
   }
   /* USER CODE BEGIN I2C1_Init 2 */
 
-  /* 速率在生成区之后按宏重配一次：生成区必须保持 CubeMX 原样（任务书 2.4.5），
-   * 而速率只留 ARM_I2C1_CLOCK_HZ 一个权威来源。改速率只动那个宏。 */
+  /* 生成区保持 CubeMX 原样；速率由 USER CODE 宏统一覆盖。 */
   hi2c1.Init.ClockSpeed = ARM_I2C1_CLOCK_HZ;
   if (HAL_I2C_Init(&hi2c1) != HAL_OK)
   {
@@ -518,6 +200,44 @@ static void MX_I2C1_Init(void)
   }
 
   /* USER CODE END I2C1_Init 2 */
+
+}
+
+/**
+  * @brief I2C2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_I2C2_Init(void)
+{
+
+  /* USER CODE BEGIN I2C2_Init 0 */
+
+  /* USER CODE END I2C2_Init 0 */
+
+  /* USER CODE BEGIN I2C2_Init 1 */
+
+  /* USER CODE END I2C2_Init 1 */
+  hi2c2.Instance = I2C2;
+  hi2c2.Init.ClockSpeed = 100000;
+  hi2c2.Init.DutyCycle = I2C_DUTYCYCLE_2;
+  hi2c2.Init.OwnAddress1 = 0;
+  hi2c2.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c2.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c2.Init.OwnAddress2 = 0;
+  hi2c2.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c2.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN I2C2_Init 2 */
+  hi2c2.Init.ClockSpeed = ARM_I2C2_CLOCK_HZ;
+  if (HAL_I2C_Init(&hi2c2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE END I2C2_Init 2 */
 
 }
 
@@ -530,14 +250,14 @@ static void MX_TIM2_Init(void)
 {
 
   /* USER CODE BEGIN TIM2_Init 0 */
-  /* ★ 四个通道**全部**必须是 PWM Generation 模式。
+  /* ★ J1/J2/J3/J4 四个通道**全部**必须是 PWM Generation 模式。
    *
    * 若某一路被设成 "Forced Output CHx"，它就不再是 PWM，而是**恒定高电平**：
    *   - 对应脚一直 3.3V，万用表读 3.3V 而不是约 0.25V
    *   - CCR 写了也没用（强制输出忽略比较值，该关节完全不听指令）
-   * 症状很像“重映射没生效”，但重映射可能是好的，先查这里和 .ioc。
+   * 症状很像“PWM 引脚或通道配置没生效”，先查这里和 .ioc。
    *
-   * 判据：量某一路恒 3.3V（另外三路正常）→ 先查 TIM2 通道模式。
+   * 判据：量某一路恒 3.3V（另一路正常）→ 先查 TIM2 通道模式。
    * rm_arm.ioc 已同步为 PWM Generation，重新 GENERATE CODE 不会复发。 */
   /* USER CODE END TIM2_Init 0 */
 
@@ -688,35 +408,15 @@ static void MX_GPIO_Init(void)
   GPIO_InitTypeDef GPIO_InitStruct = {0};
 /* USER CODE BEGIN MX_GPIO_Init_1 */
   /* ======================================================================
-   * ★★★ TIM2 全重映射 + 关 JTAG 留 SWD ★★★
-   *
-   * 【为什么这两行必须手写】
-   *   CubeMX 对 STM32F1 的定时器重映射**只生成引脚 AF 配置**，不生成
-   *   AFIO_MAPR 里的重映射位。证据：stm32f1xx_hal_msp.c 的
-   *   HAL_TIM_MspPostInit() 已经把 PB3/PB10/PB11/PA15 设成 GPIO_MODE_AF_PP，
-   *   但全项目搜不到 REMAP_TIM2。
-   *
-   *   只配 AF、不改 MAPR 会怎样？信号仍旧从 PA0/PA1/PA2/PA3 出来。
-   *   而当前板 PA0/PA1 是按键和 LED —— 结果是四路舵机一动不动，
-   *   按一下按键还等于把 3V3 短接到一个正在输出低电平的 PWM 脚上。
-   *
-   * 【两行分别做什么】
-   *   __HAL_AFIO_REMAP_SWJ_NOJTAG() → SWJ_CFG = 001：关掉 JTAG，保留 SWD。
-   *       PA15 出厂是 JTDI、PB3 出厂是 JTDO，不关 JTAG 它们不能当 PWM 用。
-   *       SWD 在 PA13/PA14 上，照常下载调试，一点影响都没有。
-   *   __HAL_AFIO_REMAP_TIM2_ENABLE() → TIM2_REMAP = 11（全重映射）：
-   *       CH1→PA15   CH2→PB3   CH3→PB10   CH4→PB11
-   *
-   * 【为什么放在这里能行】
-   *   AFIO 的 RCC 时钟在 HAL_MspInit() 里已经开了（stm32f1xx_hal_msp.c:73），
-   *   而 HAL_Init() 早于 MX_GPIO_Init()，所以这里可以直接写 AFIO->MAPR。
-   *
+   * TIM2 四路 PWM 使用 STM32F103 的默认映射：
+   *   CH1→PA0、CH2→PA1、CH3→PA2、CH4→PA3。
+   * 这里不再写 AFIO MAPR，不再启用 TIM2 Remap，也不再需要关闭 JTAG。
+   * PB10/PB11 只接 I²C2 AS5600；PB8/PB9 已释放。
    * ====================================================================== */
-  __HAL_AFIO_REMAP_SWJ_NOJTAG();
-  __HAL_AFIO_REMAP_TIM2_ENABLE();
 /* USER CODE END MX_GPIO_Init_1 */
 
   /* GPIO Ports Clock Enable */
+  __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOD_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
@@ -724,18 +424,18 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, GPIO_PIN_SET);
 
-  /*Configure GPIO pin : KEY_Pin */
-  GPIO_InitStruct.Pin = KEY_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
-  HAL_GPIO_Init(KEY_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : LED_Pin */
+  /*Configure GPIO pin : PC13 */
   GPIO_InitStruct.Pin = LED_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(LED_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : PB0 */
+  GPIO_InitStruct.Pin = KEY_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  HAL_GPIO_Init(KEY_GPIO_Port, &GPIO_InitStruct);
 
 /* USER CODE BEGIN MX_GPIO_Init_2 */
 /* USER CODE END MX_GPIO_Init_2 */

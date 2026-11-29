@@ -82,14 +82,15 @@ target_include_directories(arm_pid PUBLIC
 )
 
 # ---- 库 3：舵机驱动 --------------------------------------------------------
-# 对外契约：使用方必须提供一个已初始化的全局 TIM_HandleTypeDef htim2
-# （4 通道 50Hz PWM，由 main.c 定义）。本库只往 CCR 写值，不初始化定时器。
+# 对外契约：使用方必须提供已初始化的全局 htim2（CH1–CH4 四路 50Hz PWM）
+# 和 hi2c2（AS5600）。本库只往 CCR 写值、读编码器，不初始化这些外设。
 # 这是"由使用方提供依赖"的静态写法，不是耦合错误 —— 类比 FreeRTOS 要求
 # 用户提供 vApplicationStackOverflowHook。
 add_library(arm_servo STATIC
-    Core/Src/arm_cfg.c        # T1: 四个关节的标定表（标定就是改这个文件）
+    Core/Src/arm_cfg.c        # T1: 关节行程/脉宽/PID 参数；J1 编码器 LUT 在 arm_base_cal.c
     Core/Src/arm_pwm.c        # T1: 角度 → 脉宽 → CCR 的换算与输出
     Core/Src/arm_joint.c      # T2: 关节执行层（底座闭环 / 其余三路直通）
+    Core/Src/arm_base_cal.c   # T2: J1 编码器 7 点分段线性标定
     Core/Src/as5600.c         # T2: 底座角度反馈（AS5600 磁编码器）
     Core/Src/kin_scs.c        # A1: 球坐标逆解 SCS（(θ,d,α) → J1/J2/J3），验收走这个
     Core/Src/kin_ccs.c        # 对照: 笛卡尔逆解 CCS（(x,y,z) → J1/J2/J3），独立库
@@ -129,6 +130,9 @@ endforeach()
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     # 下面这些是"应用层"，调库但不属于库：
+    Core/Src/app.c             # 应用编排：启动模式 / T0 按键 LED / 协议轮询
+    Core/Src/app_log.c          # 启动与诊断文本日志：UART/USB CDC 路由
+    Core/Src/app_startup.c      # PB0 模式选择 / 共用完整自检 / CDC 文本诊断
     Core/Src/mpu6050.c        # T4: 姿态传感器（加速度/角速度/倾角 + 零偏标定）
     Core/Src/proto_link.c     # T5a: CDC 独占出入口（绑 USB 中间件，暂不拆库）
     Core/Src/proto_app.c      # T5a: 0x10 上报 + 0x20/21/22/23/24 处理

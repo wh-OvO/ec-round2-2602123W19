@@ -1,10 +1,11 @@
 /**
   ******************************************************************************
   * @file    as5600.c
-  * @brief   AS5600 磁编码器驱动（硬件 I²C1，400kHz）
+  * @brief   AS5600 磁编码器驱动（硬件 I²C2，100kHz）
   ******************************************************************************
-  * @note    和 MPU6050 共用 I²C1，地址不同（AS5600 = 0x36，MPU6050 = 0x68），
-  *          不冲突。AS5600 没接时 as5600_init() 返回 0；J1 是 ARM_JOINT_VEL，
+  * @note    AS5600 独占 I²C2（PB10/PB11）；MPU6050 独占 I²C1（PB6/PB7）。
+  *          两条总线物理隔离，编码器拖线不再污染姿态传感器。
+  *          AS5600 没接时 as5600_init() 返回 0；J1 是 ARM_JOINT_VEL，
   *          所以“没磁铁”就是底座故障（见 arm_joint.c）。
   ******************************************************************************
   * @note    AS5600 寄存器速查（数据手册里都能查，别背）：
@@ -33,11 +34,11 @@
 #include "as5600.h"
 #include <stdio.h>          /* 只为了上电那三行诊断打印，见 as5600_init() */
 
-/* hi2c1 定义在 main.c（CubeMX 生成），这里只声明 */
-extern I2C_HandleTypeDef hi2c1;
+/* hi2c2 定义在 main.c（CubeMX 生成），这里只声明 */
+extern I2C_HandleTypeDef hi2c2;
 
 /* 1 = 真正走 I²C 读芯片；0 = 占位，永远返回"不在线"。
- * I²C1 已在 T0 由 CubeMX 生成（PB6/PB7，400kHz），所以现在恒为 1。 */
+ * I²C2 已由 CubeMX 生成（PB10/PB11，100kHz），所以现在恒为 1。 */
 #define AS5600_HW_READY       1
 
 /* 12 位满量程 */
@@ -109,7 +110,7 @@ static uint8_t probe_magnet_ex(void)
 {
   uint8_t status = 0xFFu;
 
-  if (HAL_I2C_Mem_Read(&hi2c1, AS5600_ADDR, AS5600_REG_STATUS,
+  if (HAL_I2C_Mem_Read(&hi2c2, AS5600_ADDR, AS5600_REG_STATUS,
                        I2C_MEMADD_SIZE_8BIT, &status, 1u,
                        AS5600_I2C_TIMEOUT_MS) != HAL_OK)
   {
@@ -204,7 +205,7 @@ uint8_t as5600_read_deg(float *deg)
      * ★ 若按左对齐拼 (buf[0]<<4)|(buf[1]>>4)，那是
      *   （16 位 SPI 编码器）的拼法，对右对齐的数据等价于 raw >> 4，
      *   白丢低 4 位 → 读数最多 255 个计数 = 22.4°。 */
-    if (HAL_I2C_Mem_Read(&hi2c1, AS5600_ADDR, AS5600_REG_RAW_H,
+    if (HAL_I2C_Mem_Read(&hi2c2, AS5600_ADDR, AS5600_REG_RAW_H,
                          I2C_MEMADD_SIZE_8BIT, buf, 2u,
                          AS5600_I2C_TIMEOUT_MS) != HAL_OK)
     {
