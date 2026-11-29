@@ -6,12 +6,12 @@
 >
 > **规矩很短：动手前读 §1 和 §2 → 只改自己名下那块 → 改完在 §8 追加一行。**
 >
-> 最后更新：2026-11-29 21:01（固件快照 `9b95e8c`、验收资料 `fdc9961` 已提交，正在回填哈希）。**新会话先读 §0 当前快照**；现行参数以 §5 为准，未完成事项只看 §9，最短交接见 §11。
+> 最后更新：2026-11-29 21:04（固件 `9b95e8c`、验收资料 `fdc9961`、哈希回填 `8175ef2` 已提交；HEAD 为本状态板所在提交）。**新会话先读 §0 当前快照**；现行参数以 §5 为准，未完成事项只看 §9，最短交接见 §11。
 > 当前基线：Blue Pill、MPU6050 独占 I²C1 / AS5600 独占 I²C2（均 100 kHz）、TIM2 默认映射 J1/J2/J3/J4=`PA0/PA1/PA2/PA3`、J1 AS5600 闭环；当前共享树 Debug/Release FLASH 46212/44044 B，RAM 8624 B（含 17:43 急停失能改动）。**本次 J1 LUT 尚未烧录；最后确认的板上固件仍是 2026-11-29 12:31 的 PB0 回退版（旧 J1 线性换算），其 PB0/USB/传感器/PWM 功能尚未上板复测。**
 
-## 0. 当前快照（2026-11-29 21:01）
+## 0. 当前快照（2026-11-29 21:04）
 
-- **仓库**：`feat/as5600-i2c2`，HEAD `fdc9961`；固件快照 `9b95e8c` 与 README/验收资料 `fdc9961` 已提交，本状态板随哈希回填提交更新。远端 `wh-OvO/ec-round2-2602123W19`（public），未 push。
+- **仓库**：`feat/as5600-i2c2`，HEAD 为本状态板所在提交（**本条**）；前一提交为 `8175ef2`，验收资料为 `fdc9961`，固件快照为 `9b95e8c`。远端 `wh-OvO/ec-round2-2602123W19`（public），未 push。
 - **工作区**：固件与验收资料均已提交；除本状态板/AI 哈希回填外，剩余未提交项主要是 `Core/Inc/arm_cfg.h` 的用户既有注释与三份明确排除的未跟踪旧文档。`Core/Inc/arm_cfg.h` 禁止提交/还原。仍只允许按明确文件路径 add，详见 §6。
 - **硬件基线**：STM32F103C8T6 **Blue Pill**；野火双 USB 板因 3.3 V 实测 4.63 V 已停用。TIM2 默认映射输出 J1/J2/J3/J4 = `PA0/PA1/PA2/PA3`；不再使用 TIM4 或 TIM2 Remap。I²C1 `PB6/PB7` 只接 MPU6050，I²C2 `PB10/PB11` 只接 AS5600，两路当前均 100 kHz。KEY=`PB0`（下拉高有效），LED=`PC13`（低有效）。
 - **通信**：CDC 运行期只跑二进制协议（50 Hz 状态帧、drop-oldest TX）。PB0 低电平时 `app_startup_run()` 立即执行完整自检、启动 PWM，文本只走 USART1 115200，随后 `proto_app_init()` 接管 CDC；不等串口助手，不关闭 UART。PB0 高电平时 `app_startup_debug()` 最多等 USB 枚举 5 s：成功则独占 CDC 输出 UTF-8 完整自检与 LED/MPU 状态、不启动 PWM/协议；失败则返回正常启动。`main()` 只保留生成硬件初始化与 `app_init()`/`app_poll()` 调用。
@@ -209,13 +209,13 @@ USB CDC → proto_link.c → proto_frame.c → proto_app.c
 
 ---
 
-## 6. 提交状态（2026-11-29 21:01）
+## 6. 提交状态（2026-11-29 21:04）
 
-- **HEAD / 远端**：分支 `feat/as5600-i2c2`，HEAD `fdc9961`；固件快照 `9b95e8c`、验收文档 `fdc9961` 已提交，本状态板随哈希回填提交更新。远端 `git@github.com:wh-OvO/ec-round2-2602123W19.git`，未 push。
+- **HEAD / 远端**：分支 `feat/as5600-i2c2`，HEAD 为本状态板所在提交（**本条**）；前一提交 `8175ef2`，验收文档 `fdc9961`，固件快照 `9b95e8c`。远端 `git@github.com:wh-OvO/ec-round2-2602123W19.git`，未 push。
 - **已提交固件快照 `9b95e8c`**：I²C2 拆分、TIM2 默认四路 PWM、PB0/PC13 与 CubeMX 修复；正常启动立即执行、文本只走 USART1；PB0 逃课最多等 USB 枚举 5 s、独占 CDC 文本；J1 七点分段线性 LUT；急停四路 PWM 失能。删除旧 CDC 主机打开门控符号，旧线性常量降为历史反推数据。
 - **必须排除**：`Core/Inc/arm_cfg.h` 有用户既有注释修改，禁止 add/commit/reset/checkout。`docs/CubeMX链接脚本归因审计_2026-11-28.md` 是既有未跟踪文档，也不要夹带提交。只按明确文件路径提交，禁止 `git add -A`。
 - **共享状态板**：根目录 `plan.md` 与仓库内 `docs/plan.md` 同步更新。
-- **最近提交**：`fdc9961` 验收资料；`9b95e8c` 固件快照；`53e0c37` 回填回零修补哈希；`19bd45c` 0x31/0x33 START 取消上电回零；`de2aa5b` 状态板哈希回填；`2b52a80` 状态板盘点；`93da29a` 注释统一。
+- **最近提交**：本条（状态板最终口径）；`8175ef2` 哈希回填；`fdc9961` 验收资料；`9b95e8c` 固件快照；`53e0c37` 回填回零修补哈希；`19bd45c` 0x31/0x33 START 取消上电回零；`de2aa5b` 状态板哈希回填；`2b52a80` 状态板盘点；`93da29a` 注释统一。
 - **构建 / 单测**：2026-11-29 20:40 复核当前源码，Debug FLASH **46212 B** / RAM 8624 B、Release FLASH **44044 B** / RAM 8624 B；两套 `--clean-first` 全量构建 `exit=0`。8 套主机单测 **28/40/21/33/16/53/1622/8** 全过；20:58 又从提交对象 `9b95e8c` 导出干净归档，Debug/Release 构建与同 8 套单测再次通过。旧门控符号扫描为空，改动文本严格 UTF-8 无 BOM，`git diff --check` 通过。**未烧录、未上板。**
 - **烧录 / 诊断状态**：**PB0 回退版 Debug 已于 2026-11-29 12:31 通过 SWD 烧录并校验，MCU 已软件复位。** STM32CubeProgrammer 2.23.0 识别 STM32F103C8T6（Device ID `0x410`、3.28 V），下载 44.89 KB，`Download verified successfully`；Debug ELF SHA256=`2270ED6660F1770EBFF2AE6234A29F5945F0737B2FAD794D5F501E49549B6538`。**仅完成烧录/校验/复位，尚未复测 PB0、USB、I²C、KEY/LED 或 PWM，未上电舵机、未移动机械臂。** 2026-11-28 的旧门控抓包只作历史。
 
@@ -549,7 +549,8 @@ J1 当前已是 **360° 连续舵机 + AS5600 + PID 闭环**（`.kind = ARM_JOIN
 | 时间 | 谁 | 动了哪些文件 | 做了什么 | 提交 | 编译 | 烧录 |
 |---|---|---|---|---|---|---|
 | 2026-11-29 20:48 | 当前会话（验收资料与仓库快照） | `CMakeLists.txt`、`rm_arm.ioc`、Core/App/USB/TIM2/I²C 固件、`tests/arm_base_cal_selftest.c`、相关固件文档；`README.md`、`COST.md`、`.gitignore`、`AI.MD`、验收索引/原理图检查表/设计说明/安全表 DOCX+PDF、状态图与双状态板 | 按用户要求先提交当前固件快照，再整理任务书资料：README 改为 T0～T5a/G1～G5/D/A1 的验收导航；补 BOM 与实际花销空白模板、原理图标注检查表、逐项证据索引；重写 J1 七点标定与 T1 脉宽手册，清除旧坐标/旧安全窗漂移；明确金额、官方原理图、实测值、视频、上板回归仍缺，并披露 J2/J3 型号、100 kHz 与 I²C 故障语义不合规 | `9b95e8c`（固件）；本条（文档） | ✅ Debug/Release `--clean-first exit=0`，FLASH 46212/44044 B、RAM 8624 B；8 套主机单测 28/40/21/33/16/53/1622/8 全过；文档链接与 `git diff --check` 检查 | ❌ 未烧录、未上板 |
-| 2026-11-29 21:01 | 当前会话（验收资料哈希回填） | `AI.MD`、`docs/plan.md`；根 `plan.md` 同步 | 回填第 63 条提交 `fdc9961`；订正历史缺标为 30 条并确认 `11b2b08` 已有尾行；更新状态板 HEAD 与 P0 待整改口径 | **本条** | ✅ `git show`/reflog/tree 对照、Markdown 链接与 `git diff --check` | ❌ 未烧录、未上板 |
+| 2026-11-29 21:02 | 当前会话（验收资料哈希回填） | `AI.MD`、`docs/plan.md`；根 `plan.md` 同步 | 回填第 63 条提交 `fdc9961`；订正历史缺标为 30 条并确认 `11b2b08` 已有尾行；更新状态板 HEAD 与 P0 待整改口径 | `8175ef2` | ✅ `git show`/reflog/tree 对照、Markdown 链接与 `git diff --check` | ❌ 未烧录、未上板 |
+| 2026-11-29 21:04 | 当前会话（状态板最终口径） | `AI.MD`、`docs/plan.md`；根 `plan.md` 同步 | 回填第 64 条哈希 `8175ef2`；状态板 HEAD 改为稳定的“本条所在提交”；验收资料与 P0/P1 缺口定稿 | **本条** | ✅ `git log`、提交计数、Markdown 链接与 `git diff --check` | ❌ 未烧录、未上板 |
 | 2026-11-29 18:11 | 当前会话（5.3 设计说明草稿） | 新增 `docs/system_block_diagram.png`、`interpolation_algorithm.png`、`priority_scheduling.png`、`design_spec_5_3_draft_2026-11-29.md`、`design_spec_5_3_draft_editable_2026-11-29.docx/.pdf`、`power_interface_safety_checklist_draft_2026-11-29.md`、`power_interface_safety_checklist_draft_editable_2026-11-29.docx/.pdf`、`create_design_spec_docx_20261129.py`；根 `plan.md`、`rm_arm/docs/plan.md` | 补齐硬件系统框图、5 ms 四轴插补公式/参数、裸机主循环与功能优先级图；生成 2 页设计说明和 1 页供电/接口检查表的可编辑 DOCX + 带文字层 PDF。两张状态机图明确标为“现状辅助材料”，不宣称 T6 已完成。实际花销、官方原理图截图、安全检查实测值、实测臂长仍标为待补，未编数 | 未提交 | ✅ 未改固件，无需编译；DOCX 已重开核对，PDF 为 2+1 页且文字可提取，PNG/PDF 已用 LibreOffice Kit 渲染并逐页目检，无缺字/裁切 | ❌ 未烧录、未上板 |
 | 2026-11-29 17:50 | 当前会话（状态机架构梳理） | 新增 `docs/state_machine_architecture_2026-11-29.md`、`docs/state_machine_layers.png`、`docs/state_machine_transitions.png`；根 `plan.md`、`rm_arm/docs/plan.md` | 按当前源码画出模块/状态分层与状态转换图。结论：不是 X-macro，也不是单一 enum HSM；当前是粗粒度 `s_mode` + 运动/回零/调试/安全等正交标志 + status 投影。记录 `boot_home_active` 与人工接管、`s_dbg` 与 `s_manual[j]`、bit2 多义、J1 局部故障、超时仅告警等隐式状态风险 | 未提交 | ✅ 未改固件，无需编译；文档与两张 PNG 已生成并目检 | ❌ 未烧录、未上板 |
 | 2026-11-29 17:43 | 当前会话（急停失能修改） | `Core/Src/proto_app.c`、`README.md`、`docs/完工前总排查_2026-11-24.md`、`docs/T2_插补器逐行导读.md`、`docs/T4_MPU6050_说明.md`、根 `plan.md`、`rm_arm/docs/plan.md` | 用户明确选择“停止四路 PWM，全部失能”。`on_estop()` 在停插补/hold 后循环 `arm_output_enable(j,0)` 关闭 J1–J4；CCR 保留但不再输出脉冲。`0x21=3` 只解锁，不自动恢复 PWM，后续新目标/回零或 `0x31` 显式 EN 才恢复。传感器丢线仍保持最后脉宽，与急停分开。同步修改 §4 定案、§9 验收项与相关说明 | 未提交 | ✅ Debug/Release `--clean-first` 后增量复核 `exit=0`：FLASH **46212/44044 B**，RAM **8624 B**；8 套主机单测全过；`git diff --check` 通过。构建树含另一会话最新 J1 LUT 改动 | ❌ 未烧录、未复位、未上板；板上仍是 12:31 PB0 回退版 |
