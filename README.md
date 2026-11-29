@@ -1,50 +1,72 @@
 # rm_arm — STM32F103C8T6 四轴机械臂主控
 
-长理机甲大师电控二轮考核工程。四个关节（底座 / 肩 / 肘 / 夹爪）的角度控制、多轴插补、
-USB CDC 上报与上位机联调全部在本仓库内完成。
+长理机甲大师电控二轮考核工程。四个关节（底座 / 肩 / 肘 / 夹爪）的角度控制、多轴插补、USB CDC 上报与上位机联调均在本仓库内完成。
 
-- 对应任务：**T0** 板级自检 · **T1** 单轴 PWM · **T2** 多轴联动与插补 · **T3** 标定与限位保护 · **T4** I²C 姿态检测 · **T5a** CDC 虚拟串口
-- 选做项：**A1（0x34 笛卡尔逆解）已实现**；T5b（Custom HID）/ T6（四态状态机）/ A2（自制手柄）未实现
-- **AI 使用记录见 [AI.MD](AI.MD)**（按任务书附件三规范）
+> **验收审阅快照：2026-11-29。** 当前源码已整理为可审版本，但最新七点 J1 LUT、急停失能与 Blue Pill 新接线尚未整套上板复测。板上最后确认固件仍为 2026-11-29 12:31 的 PB0 回退版。本文所有“待复测 / 待补”都不是已通过。
+
+## 验收导航
+
+- [验收资料索引与状态](docs/ACCEPTANCE_REVIEW_2026-11-29.md)：任务书逐项对照、证据边界、P0/P1 缺口。
+- [设计说明 1～2 页（DOCX）](docs/design_spec_5_3_draft_editable_2026-11-29.docx) / [PDF](docs/design_spec_5_3_draft_editable_2026-11-29.pdf)。
+- [BOM 与实际花销](COST.md)：物料已知，金额按账单待填。
+- [供电与接口安全检查表](docs/power_interface_safety_checklist_draft_2026-11-29.md) / [DOCX](docs/power_interface_safety_checklist_draft_editable_2026-11-29.docx) / [PDF](docs/power_interface_safety_checklist_draft_editable_2026-11-29.pdf)。
+- [开发板原理图标注检查表](docs/SCHEMATIC_CHECKLIST_2026-11-29.md)：官方/对应版本原理图截图仍缺。
+- [AI 使用记录](AI.MD)：按任务书附件三记录。
 
 ---
 
-## 1. 硬件
+## 1. 验收状态
+
+| 项目 | 当前状态 | 说明 |
+|---|---|---|
+| T0 板级自检 | **待复测** | 源码已实现；最新 PB0/PC13/USB/USART/PWM 未整套回归 |
+| T1 单轴 PWM | **待复测** | 历史有实测；当前 Blue Pill 四路波形未复测 |
+| T2 联动与插补 | **待复测** | 200 Hz 与三档曲线已实现并通过数值/主机测试 |
+| T3 标定与限位 | **待复测** | J1 七点 LUT 未烧录，正侧节点与硬限位待独立基准 |
+| T4 I²C 姿态 | **不符合 / 待整改** | 当前 100 kHz，任务书要求 400 kHz；MPU/AS5600 故障策略也未达到任务书“停止输出 + bit2/bit4”要求 |
+| T5a CDC | **待复测** | 历史有长跑/拔插记录；当前版 10 min 与重连未回归 |
+| H1 舵机型号合规 | **不符合 / 待整改** | 当前 J2/J3 为 MG90S，任务书要求四轴统一 SG90；不能只改文档冒充整改 |
+| G1 构建 | **构建通过** | Debug/Release 与 8 套主机单测通过；最新 ELF 未烧录 |
+| G2 仓库规范 | **本地可审 / 远端待更新** | README / AI.MD / .gitignore / 真实提交历史；30 条历史提交缺尾行，未改写历史；未 push |
+| G3/G4 代码与注释 | **可审** | 待评审随机抽查 |
+| G5 答辩 | **待评审** | 尚未模拟答辩 |
+| D 文档采购 | **不完整** | 金额、官方原理图、实测值、视频待补 |
+| A1 0x34 逆解 | **已实现 / 待复测** | 历史官方点通过；最新版与臂长模型待核对 |
+| T5b / T6 / A2 | **未完成** | 本轮不宣称完成 |
+
+---
+
+## 2. 硬件与接线
 
 | 项 | 型号 / 参数 |
 |---|---|
-| 主控 | **STM32F103C8T6 Blue Pill 最小系统板**，Cortex-M3 @ 72 MHz，**无 FPU**（2026-11-15 起；野火双 USB 板 3.3V 实测 4.63 V，超绝对最大值，已停用） |
-| 时钟 | HSE 8 MHz × 9 = 72 MHz，USB 48 MHz，FLASH_LATENCY_2 |
-| 舵机 J1 底座 | SG90 改 **360° 连续旋转**（无内置位置环，靠 AS5600 外挂闭环） |
-| 舵机 J2 / J3 | MG90S（位置型，内置 PID） |
-| 舵机 J4 夹爪 | SG90（位置型） |
-| PWM | TIM2 四通道全重映射，50 Hz，脉宽 500~2500 µs，步进 0.5 µs |
-| 姿态传感器 | MPU6050（I²C1，3.3 V） |
-| 角度传感器 | AS5600 磁编码器（I²C1，3.3 V）—— 用于 J1 位置闭环 |
-| 调试串口 | USART1，板载 CH340C，115200 8N1 |
+| 主控 | STM32F103C8T6 Blue Pill，Cortex-M3 @ 72 MHz，无 FPU |
+| 时钟 | HSE 8 MHz ×9 = 72 MHz，USB 48 MHz |
+| J1 | SG90 改 360° 连续旋转 + AS5600 外挂闭环 |
+| J2 / J3 | 当前为 MG90S 位置型（任务书要求 SG90，**不符合项**） |
+| J4 | SG90 位置型 |
+| PWM | TIM2 CH1～CH4，50 Hz，PA0～PA3，500～2500 µs，0.5 µs/步 |
+| MPU6050 | I²C1 PB6/PB7，3.3 V，100 kHz |
+| AS5600 | I²C2 PB10/PB11，3.3 V，100 kHz |
+| 调试串口 | USART1 PA9/PA10，115200 8N1 |
+| USB | PA11/PA12，USB FS CDC |
 
-### 1.1 接线表（引脚唯一事实来源）
+| 用途 | 引脚 | 备注 |
+|---|---|---|
+| J1～J4 PWM | PA0 / PA1 / PA2 / PA3 | TIM2 CH1～CH4，No Remap |
+| I²C1 SCL/SDA | PB6 / PB7 | 只接 MPU6050，各自上拉到 3.3 V |
+| I²C2 SCL/SDA | PB10 / PB11 | 只接 AS5600，各自上拉到 3.3 V |
+| KEY | PB0 | 下拉、高有效，按键另一端接 3.3 V |
+| LED | PC13 | 板载、低有效 |
+| USART1 TX/RX | PA9 / PA10 | 仅 3.3 V TTL |
+| USB D−/D+ | PA11 / PA12 | 原生 USB CDC |
+| SWDIO/SWCLK | PA13 / PA14 | ST-Link 另接 GND，不接目标供电 |
 
-| 用途 | 引脚 | 外设 | 备注 |
-|---|---|---|---|
-| J1 底座 PWM | **PA15** | TIM2_CH1 | 全重映射；出厂是 JTDI，靠 `SWJ_NOJTAG` 释放 |
-| J2 大臂 PWM | **PB3** | TIM2_CH2 | 全重映射；出厂是 JTDO |
-| J3 小臂 PWM | **PB10** | TIM2_CH3 | 装反了对调 µs 值即可，不改代码 |
-| J4 夹爪 PWM | **PB11** | TIM2_CH4 | 行程 0~120°，见 `arm_cfg.c` |
-| I²C1 SCL | **PB6** | I²C1 400 kHz（Fast Mode，`.ioc` 同） | MPU6050 与 AS5600 共用 |
-| I²C1 SDA | **PB7** | 同上 | 同上 |
-| LED | **PA1** | GPIO 输出 | 外接 LED，**低电平点亮**；T0 的 1 Hz 闪烁 + 按键翻转 |
-| 按键 | **PA0** | GPIO 输入（下拉） | 外接按键到 3V3，**高电平有效**；PC13 未用 |
-| USART1 TX / RX | **PA9 / PA10** | USART1 | 外接 USB-TTL（CH340），115200 8N1 |
-| USB DM / DP | **PA11 / PA12** | USB FS | Blue Pill 板载 USB 口 |
-| SWDIO / SWCLK | **PA13 / PA14** | SWD | ST-Link 只接这两根 + GND，**别接它的 3.3 V** |
-
-> ⚠️ **供电**：舵机必须用独立电源（12 V → MP1584 → 5 V），与主控共地，
-> **禁止**从板子的 3.3 V / 5 V 引脚取电驱动舵机。详见 [`docs/接线与实物数据流.md`](docs/接线与实物数据流.md)。
+> **供电红线**：舵机使用独立 5 V（现场为 12 V → MP1584 → 5 V），与主控仅共地；禁止从 Blue Pill 3.3 V / 5 V 引脚取电驱动舵机。传感器只接 3.3 V。详细接线见 [接线与实物数据流](docs/接线与实物数据流.md)。
 
 ---
 
-## 2. 工具链版本
+## 3. 工具链与构建
 
 | 工具 | 版本 |
 |---|---|
@@ -55,211 +77,142 @@ USB CDC 上报与上位机联调全部在本仓库内完成。
 | Ninja | 1.13.2 |
 | STM32CubeProgrammer | 2.23.0 |
 
-工具链文件 `cmake/gcc-arm-none-eabi.cmake` 由 CubeMX 生成，**未手改**（任务书 2.2）。
+| 预设 | 优化 | 当前源码构建结果 |
+|---|---|---|
+| Debug | `-Og` | FLASH 46212 B / 64 KB，RAM 8624 B / 20 KB |
+| Release | `-O2` | FLASH 44044 B / 64 KB，RAM 8624 B / 20 KB |
 
----
-
-## 3. 构建
-
-### 3.1 构建预设（`CMakePresets.json`）
-
-| 预设 | 说明 |
-|---|---|
-| **`Debug`** | 默认，`-Og`。**FLASH 46576 B / 64 KB = 71.07%**，RAM 8288 B / 20 KB = 40.47%（2026-11-26 全量构建实测） |
-| `Release` | `-O2`，**FLASH 44304 B / 64 KB = 67.60%**，RAM 同上。用于最终烧录 |
-| `RelWithDebInfo` / `MinSizeRel` | 保留预设，未做验收 |
-
-### 3.2 命令
-
-`arm-none-eabi-` 必须在 PATH 里。Windows 下（本机实际使用的路径）：
+在 `rm_arm/` 目录执行：
 
 ```powershell
-$env:PATH = 'D:\STM32CubeCLT_1.22.0\CMake\bin;' + `
-            'D:\STM32CubeCLT_1.22.0\Ninja\bin;' + `
-            'D:\STM32CubeCLT_1.22.0\GNU-tools-for-STM32\bin;' + $env:PATH
+$clt = 'D:\STM32CubeCLT_1.22.0'
+$env:PATH = "$clt\CMake\bin;$clt\Ninja\bin;$clt\GNU-tools-for-STM32\bin;" + $env:PATH
 
 cmake --preset Debug
-cmake --build --preset Debug
+cmake --build --preset Debug --clean-first
+cmake --preset Release
+cmake --build --preset Release --clean-first
 ```
 
-产物：`build/Debug/rm_arm.elf`（另有 `.hex` / `.bin` / `.map`）。
+产物：`build/Debug/rm_arm.elf`、`build/Release/rm_arm.elf`。`build/` 与编译产物已被 [.gitignore](.gitignore) 排除。
 
-> **必须在工程目录内执行**，否则找不到 `CMakePresets.json`。
-> `.gitignore` 已排除 `build/` 与全部编译产物，干净目录克隆后可直接构建。
-
-### 3.3 烧录
+烧录（需用户明确授权，接线检查通过后进行）：
 
 ```powershell
 STM32_Programmer_CLI -c port=SWD -w build\Debug\rm_arm.elf -v -rst
 ```
 
-### 3.4 没有 USB-TTL 怎么看日志（逃课模式）
+---
 
-板子的 USB 口平时跑二进制协议，直接开串口助手只会看到乱码。调试时可以借用它输出文本：
+## 4. 启动与日志模式
 
-1. **按住 PA0 不放**，点一下复位（或拔插 USB 重新上电）；
-2. 设备管理器里找到“USB 串行设备”对应的 COM，串口助手打开它，**波特率随便填**（CDC 不看这个）；
-3. 会看到 ASCII 文本：模式提示、LED 状态、MPU6050 是否在线，每 500 ms 一行；
-4. 看完**松开按键，再复位一次**，恢复正常协议（之后 ArmHost 才能连）。
+### 正常模式（PB0 低电平）
 
-注意：
+1. PB0 保持断开，插入原生 USB；
+2. 立即执行 AS5600/MPU6050 自检并启动四路 PWM；
+3. 启动文本只走 USART1 PA9/PA10，115200 8N1；
+4. USB CDC 只运行 50 Hz 二进制协议；串口助手看到“乱码”是二进制帧的正常表现；
+5. ArmHost 与串口助手不能同时占用同一个 COM。
 
-- 这是**上电窗口**，不是运行中日志；运行中的日志仍然只走 USART1（PA9，115200）；
-- 串口助手和 ArmHost **不能同时占用**同一个 COM，先关一个；
-- 主机 5 s 内没枚举成功会自动回正常启动，不会因为按住键变砖。
+### PB0 上电文本诊断
+
+1. 按住 PB0，再复位或重新上电；
+2. 最多等待 USB 枚举 5 s；
+3. 枚举成功后打开 CDC COM，UTF-8，输出完整自检与持续状态；
+4. 此模式**不启动 PWM、不启动二进制协议**；
+5. 5 s 未枚举则回正常启动；退出时先松开 PB0，再复位一次。
+
+模式只在上电/复位时采样；运行中按 PB0 仍只翻转 LED。
 
 ---
 
-## 4. 协议实现说明
+## 5. 协议实现
 
-定长二进制帧，**不用 printf 走 USB**。帧头 `0xA5`，CRC-8（多项式 `0x07`，初值 `0x00`，
-不反射，输出不异或）。多字节字段小端序。
+定长二进制帧：`0xA5 | type | len | payload | CRC8`。多字节小端序；CRC-8 多项式 `0x07`，初值 `0x00`，不反射，输出不异或。
 
-```
-+------+------+------+-----------+--------+
-| SOF  | type | len  |  payload  |  CRC8  |
-| 0xA5 |  1B  |  1B  |  len 字节 |   1B   |
-+------+------+------+-----------+--------+
-```
-
-### 4.1 帧类型
-
-| 类型 | 名称 | 方向 | 载荷长度 | 说明 |
+| 类型 | 名称 | 方向 | 载荷 | 说明 |
 |---|---|---|---|---|
-| `0x10` | 状态上报 | 设备 → 上位机 | 19 B | 四轴角度（0.1°）+ 状态位 + 计数，20~50 Hz |
-| `0x20` | 目标角度 | 上位机 → 设备 | 11 B | 四轴目标（0.1°）+ 插补时长 + profile |
-| `0x21` | 模式切换 | 上位机 → 设备 | 1 B | 手动 / 自动 / 回零 |
-| `0x22` | 急停 | 上位机 → 设备 | 1 B | |
-| `0x23` | 心跳 | 双向 | 1 B | 1 Hz，超时进入故障 |
-| `0x24` | 版本查询 | 双向 | 2 B | 连接时 |
-| `0x30` | 传感器原始数据 | 双向 | 1 / 17 B | MPU6050 六轴 + 温度 + pitch + 状态 |
-| `0x31` | 单路脉宽设定 | 上位机 → 设备 | 4 B | 调试用：绕开映射直接写 CCR |
-| `0x32` | 脉宽回读 | 双向 | 1 / 9 B | |
-| `0x33` | 陀螺零偏标定 | 双向 | 1 / 9 B | |
-| `0x34` | 笛卡尔目标（A1） | 上位机 → 设备 | 9 / 1 B | x,y,z (0.1mm) + 时长 + profile；结果是 1B 码（00 成功 / 02 不可达 / 03 底座奇异 / 04 肩轴奇异 / 05 关节越限拒绝 / 06 故障） |
+| `0x10` | 状态上报 | 设备→主机 | 19 B | 四轴实际/目标角、pitch、status，50 Hz |
+| `0x20` | 目标角 | 主机→设备 | 11 B | 四轴目标 + 时长 + profile；越限钳位 |
+| `0x21` | 模式 | 主机→设备 | 1 B | 0 手动 / 1 自动 / 2 回零 / 3 清故障 |
+| `0x22` | 急停 | 主机→设备 | 1 B | 1：停插补、hold、关闭四路 PWM、锁故障 |
+| `0x23` | 心跳 | 双向 | 1 B | 1 Hz；3 s 超时置 bit5 |
+| `0x24` | 版本 | 双向 | 2 B | 连接时查询 |
+| `0x30` | 传感器 | 双向 | 1 / 17 B | MPU6050 六轴、温度、pitch、状态 |
+| `0x31` / `0x32` | 脉宽调试 / 回读 | 双向 | 4 B / 1、9 B | 标定与单路 PWM 调试 |
+| `0x33` | 陀螺零偏 | 双向 | 1 / 9 B | 5 s 标定 |
+| `0x34` | 笛卡尔目标（A1） | 主机→设备 | 9 / 1 B | 00 成功 / 02 不可达 / 03 底座奇异 / 04 肩轴奇异 / 05 越限 / 06 故障 |
 
-### 4.2 实现分层
-
-```
-proto_link.c     CDC 收发（环形缓冲，独占 hUsbDeviceFS）
-      ↓
-proto_frame.c    CRC8 / 组帧 / 流式解帧      ← 纯逻辑，可在 PC 上单测
-      ↓
-proto_app.c      协议状态机 + 插补器（5 ms 一拍）
-      ↓
-arm_joint.c      按 kind 分叉：位置型直通 / 速度型闭环
-      ↓                  ↓
-arm_pwm.c          as5600.c / mpu6050.c
-角度 ↔ 脉宽 ↔ CCR      I²C 传感器
-```
-
-关键约定：**`arm_pwm.c` 是纯执行层，永远不知道 I²C 传感器的存在**。
-新增业务逻辑加在 `arm_joint.c` 及以上，不要往执行层塞。
-
-### 4.3 插补
-
-- 插补周期 **5 ms（200 Hz）**，与 20 ms 的状态帧**解耦**（`ARM_INTERP_TICK_MS` vs `APP_REPORT_MS`）
-- 三档速度规划：`00` 阶跃 / `01` 梯形 / `02` S 曲线
-- 四轴按同一进度 `s` 走，**同时出发、同时到达**
-- 数值验证（峰均比、二阶差分连续性）见 [`docs/T2_插补增量数值验证.md`](docs/T2_插补增量数值验证.md)
+状态位：bit0 非 MANUAL；bit1 回零/显示条件；bit2 急停或 MPU 故障或限位提示；bit3 插补中或 J1 未收敛；bit4 MPU/编码器故障；bit5 目标或心跳超时。
 
 ---
 
-## 5. 目录结构
+## 6. 插补、控制与故障策略
 
-```
-Core/Inc, Core/Src    业务代码（CubeMX 生成 + USER CODE 区内的实现）
-  ├─ main.c           入口 / 自检 / 日志 / 按键
-  ├─ arm_cfg.c/h      四关节标定表 + 所有可调参数（**标定就是改这个文件**）
-  ├─ arm_pwm.c/h      角度 ↔ 脉宽 ↔ CCR
-  ├─ arm_joint.c/h    关节执行层（kind 分叉、底座闭环）
-  ├─ arm_pid.c/h      通用位置式 PID（零依赖，可 PC 单测）
-  ├─ as5600.c/h       底座磁编码器
-  ├─ mpu6050.c/h      姿态传感器
-  ├─ proto_link.c     CDC 链路层
-  ├─ proto_frame.c    CRC8 / 组帧 / 解帧
-  └─ proto_app.c      协议状态机 + 插补器
-Drivers/, Middlewares/, USB_DEVICE/   CubeMX 生成，未改
-cmake/                工具链文件（未手改）与 CubeMX 子工程
-tests/                PC 端单元测试（宿主机 gcc 直接编译）
-docs/                 各专题说明文档
-```
+- 插补/关节控制：**5 ms / 200 Hz**；状态上报：**20 ms / 50 Hz**；PWM：**50 Hz**。
+- 四轴共用同一 `s(τ)`：`q_j = q0_j + (qT_j−q0_j)·s(τ)`。
+- `profile=0` 或时长为 0：直接阶跃；`1`：梯形，加减速比例 0.2；`2`：S 曲线 `6τ^5−15τ^4+10τ^3`。
+- 新目标从当前实际角重新起算，可打断续接；每轮最多补 3 拍。
+- J1 PID：Kp=3.0、Ki=1.0、Kd=0、Δt=5 ms、死区 1.5°、静止阈值 2.0°、输出限幅 200 µs。
+- 急停 `0x22=1` 关闭四路 PWM；`0x21=3` 只清故障，不自动恢复 PWM。
+- MPU 丢线当前停插补但保留最后 PWM，恢复后不自动续跑；**不符合任务书“停止输出”**，需整改并复测。
+- AS5600 读失败当前只停 J1、置 bit4，J2～J4 可继续；**不符合任务书“任意 I²C 读失败 1 s 内停止运动并置 bit4+bit2”**，需整改并复测。
+- 完整说明见 [设计说明](docs/design_spec_5_3_draft_2026-11-29.md)。
 
 ---
 
-## 6. 测试
+## 7. 测试
 
-协议层与 PID 层**不依赖 HAL**，可在电脑上用 gcc 直接编译运行：
+主机单测不依赖 HAL：
 
 ```powershell
-# 协议（CRC8 / 组帧 / 解帧）
 gcc -I Core/Inc tests/proto_selftest.c Core/Src/proto_frame.c -o tests/proto_selftest.exe
-.\tests\proto_selftest.exe
-
-# PID
-gcc -std=c11 -Wall -Wextra -Wpedantic -O2 -ffp-contract=off -I Core/Inc `
-    tests/pid_selftest.c Core/Src/arm_pid.c -o tests/pid_selftest.exe
-.\tests\pid_selftest.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -O2 -ffp-contract=off -I Core/Inc tests/pid_selftest.c Core/Src/arm_pid.c -o tests/pid_selftest.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -O2 -ffp-contract=off -I Core/Inc tests/arm_base_cal_selftest.c Core/Src/arm_base_cal.c -lm -o tests/arm_base_cal_selftest.exe
 ```
 
-| 测试 | 条数 | 内容 |
-|---|---|---|
-| `tests/proto_selftest.c` | 28 | CRC8 向量、组帧、流式解帧逐字节喂入、参数校验 |
-| `tests/pid_selftest.c` | 40 | **逐位回归**（`Ki=Kd=0` 时与旧纯 P 代码完全一致）、死区清积分、积分限幅、抗饱和冻结、D 低通、无 setpoint kick、斜坡跟踪仿真 |
-| `tests/scs_selftest.c` | 33 | 球坐标逆解 / 正解互验、可达边界、除零保护 |
-| `tests/ccs_selftest.c` | 16 | 逆解与 kin_scs 交叉验证（需同时链接 `kin_scs.c`） |
-| `tests/c2s_selftest.c` | 53 | 笛卡尔 → 球坐标 9 个点（含两个奇点） |
-| `tests/cart_chain_selftest.c` | 1622 | 0x34 全链路（c2s → ccs → scs）网格扫描 |
-| `tests/pid_loop_sim.c` | 8 组 | 闭环仿真：进 ±2° 时间 / 过冲 / 20 s 残差（Ki=1.0 残差 1.46°） |
+本机若 `gcc` 不在 PATH，可显式使用 `C:\Users\Lenovo\tools\mingw64\bin\gcc.exe`；不要把 MinGW 混进 STM32 的 ARM 工具链 PATH。
 
-退出码 `0` = 全过。
+| 测试 | 条数 |
+|---|---:|
+| 协议 CRC / 组帧 / 解帧 | 28 |
+| PID 回归与边界 | 40 |
+| J1 七点 LUT | 21 |
+| 球坐标逆解 | 33 |
+| 笛卡尔逆解交叉验证 | 16 |
+| 笛卡尔→球坐标 | 53 |
+| 0x34 全链路网格 | 1622 |
+| PID 闭环仿真 | 8 组 |
 
----
-
-## 7. 文档索引
-
-| 文档 | 内容 |
-|---|---|
-| [`docs/接线与实物数据流.md`](docs/接线与实物数据流.md) | 引脚总表、供电规矩、数据流图 |
-| [`docs/T1_角度脉宽映射_说明.md`](docs/T1_角度脉宽映射_说明.md) | 角度 → 脉宽换算与标定方法 |
-| [`docs/T2_速度曲线实现说明.md`](docs/T2_速度曲线实现说明.md) | 三档速度规划实现 |
-| [`docs/T2_插补器逐行导读.md`](docs/T2_插补器逐行导读.md) | 插补器逐行讲解 |
-| [`docs/T2_插补增量数值验证.md`](docs/T2_插补增量数值验证.md) | 峰均比 / 二阶差分定量验证 |
-| [`docs/T4_MPU6050_说明.md`](docs/T4_MPU6050_说明.md) | MPU6050 驱动与 0x30/0x33 |
-| [`docs/AS5600_编码器导读.md`](docs/AS5600_编码器导读.md) | AS5600 原理与接线 |
-| [`docs/调试帧_0x31_0x32_标定说明.md`](docs/调试帧_0x31_0x32_标定说明.md) | 手动写脉宽的标定流程 |
+2026-11-29 已从提交 `9b95e8c` 导出干净归档重跑：Debug/Release `--clean-first` 构建通过，8 套主机测试全部通过；这是构建/主机验证，不代表已烧录或上板。
 
 ---
 
 ## 8. 演示视频
 
-> 待录制。按任务书 5.2，按 T0～T5a 及选做项顺序拍摄，总长 5 分钟内，
-> 须同时拍到机械臂动作与上位机画面；T4 须拍出拔线进入安全态的过程。
->
-> 链接：＿＿＿＿（录制后回填）
+> 待录制 / 待回填。若采用视频提交：总长 ≤5 min，按 T0→T5a、A1 顺序，机械臂与上位机同框；T4 必须拍出拔 SDA 后进入安全态。
+> 链接：__________
 
 ---
 
-## 9. 已知限制（如实记录）
+## 9. 已知限制与未检验项
 
-1. **底座 J1 已是速度型闭环（`ARM_JOINT_VEL`）**：360° 舵机 + AS5600，`Ki=1.0`、
-   `Kd=0`，标定 `ZERO=178.25 / SIGN=−1 / SCALE=1.3333`（home=0、−180~+145）。
-   编码器单拍 NACK 时对外报**上一次成功角**并置 bit2/bit4，不再返回 −100/−200 哨兵。
-2. **I²C1 跑 400 kHz，但长线是风险点**：2026-11-15 曾因 15~20 cm 杜邦线偶发 NACK
-   降到 100 kHz；2026-11-25 按任务书 T4 和学长要求改回 400 kHz（`.ioc` 也是 Fast Mode）。
-   现用短排线 + 模块自带 4.7 kΩ 上拉，若现场仍偶发 NACK，优先换短线/并上拉，
-   **不要靠降速掩盖**。速率只在 `main.c` 的 `ARM_I2C1_CLOCK_HZ` 一处定义。
-3. **J2/J3/J4 是开环**：模拟位置舵机内部自带位置环，MCU 只负责"发对数"，
-   不构成外部闭环（也不应该在外部再套一层位置环）。
-4. **J4 夹爪分辨率**：该路 1 µs 脉宽 ≈ 1.2°，协议 0.1° 精度在这一路无效。
-5. **合测**：四路舵机同时驱动需要独立电源（12 V → buck → 5 V），USB 供电只够空载单路；
-   舵机与主控**必须共地**。
+1. 最新七点 J1 LUT 未烧录；raw 节点由旧显示值反推，正侧与两端硬限位未独立复测。
+2. 急停失能改动只完成编译/主机测试，未上板验证；SG90 失能后可能下垂。
+3. 两路 I²C 当前为 100 kHz，**不符合任务书 400 kHz 硬性要求**；需改回 400 kHz 并完成波形/丢线回归，不能作为可选项略过。
+4. MPU 丢线保留最后 PWM、AS5600 失败只停 J1 且只置 bit4，**均不符合任务书停止输出/bit2+bit4 语义**；需先整改代码再验收。
+5. 当前 J2/J3 为 MG90S，**不符合任务书统一 SG90 的要求**；需实际更换并重新标定，或在评审中明确承认该项不达标。
+6. 固件 `L1=43/L2=105` 与 ArmHost `105/95/42/44` 尚未统一，0x34 末端 mm 不能直接当真值。
+7. 实际花销、官方原理图截图、安全检查实测值、演示视频仍缺。
+8. T5b、T6、A2 未完成；现状状态转换图仅是补充材料。
+9. AI 记录中 30 条历史提交缺 `AI:/Verified:` 尾行；已如实披露，不为补标改写历史。远端尚未 push，本地提交可审不等于远程交付完成。
 
 ---
 
 ## 10. AI 使用记录
 
-**见 [AI.MD](AI.MD)** —— 含工具与版本、逐条使用记录、未采用的方案、本人声明。
+见 [AI.MD](AI.MD)。涉及 AI 辅助的提交 message 末尾带 `AI:` / `Verified:`；检索：
 
-自 2026-11-13 起的提交，message 末尾带 `AI:` / `Verified:` 两行；
-检索：`git log --grep="^AI:"`。
+```powershell
+git log --grep="^AI:"
+```

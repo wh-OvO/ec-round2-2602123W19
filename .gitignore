@@ -5,8 +5,13 @@ build/
 *.hex
 *.map
 *.o
+*.obj
+*.a
+*.lib
 *.d
 *.su
+*.pdb
+*.ilk
 compile_commands.json
 
 # ---- 预编译二进制库：任务书 2.4.2 禁止提交 ----
@@ -24,6 +29,11 @@ tests/*.obj
 # VS Code CMake Tools 的缓存（bundles.store / ide.store / bundles-lock.store），全是本机状态
 .settings/
 .vscode/ipch/
+
+# ---- Python / 文档临时产物 ----
+__pycache__/
+*.py[cod]
+.dsh-office-*/
 
 # ---- 系统 ----
 Thumbs.db
