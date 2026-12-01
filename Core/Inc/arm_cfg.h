@@ -62,7 +62,7 @@ extern "C" {
 
 /* 防御：如果时基不是整数 µs，下面的整数换算会累积误差，直接编译期报错 */
 #if (ARM_PWM_TICK_HZ % 1000000u) != 0u
-#  error "ARM_PWM_TICK_HZ 必须是 1MHz 的整数倍，否则 US_TO_CCR 换算会丢精度"
+#  error "ARM_PWM_TICK_HZ 必须是 1MHz 的整数倍，否则 US_TO_CCR 换算会丢精度"  /*#条件为假时，clangd高亮会变暗，不信就把if改成真# */
 #endif
 
 /* 脉宽(µs) → CCR：CCR = t_high / T_CNT = t_high × f_CNT
@@ -262,6 +262,9 @@ extern const arm_joint_cfg_t g_arm_joint[ARM_JOINT_NUM];//头文件外部链接
 
 /* ---- 编码器坐标系：AS5600 原始角 → 机械角 -------------------------------
  *
+ * 2026-11-29 起，base_read_deg() 使用 arm_base_cal.c 的 7 点分段线性 LUT。
+ * 下面 ZERO / SIGN / SCALE 仅保留用于反推历史原始角，不参与当前闭环换算。
+ *
  * AS5600 读出来的是 0~360° 的**原始**角度，参考系是磁铁自己，跟机械角度
  * 一点关系都没有。换算公式只有一条：
  *
@@ -309,9 +312,10 @@ extern const arm_joint_cfg_t g_arm_joint[ARM_JOINT_NUM];//头文件外部链接
  * 只有换到真的 8 位传感器时才考虑填 4。 */
 #define ARM_BASE_RAW_SHIFT       0
 
+/* 旧线性标定参数：只用于反推 2026-11-29 之前的历史原始角，当前闭环不读取。 */
 #define ARM_BASE_ENC_ZERO_DEG    178.25f
 
-/* 编码器读数 → 真实转角的比例。
+/* 编码器读数 → 真实转角的比例（旧线性模型）。
  *
  *   1.0    = 1:1，读多少就是转多少
  *   1.3333 = 编码器少读 25%：读 90° 时底座实际转了 120°（实测）

@@ -107,13 +107,18 @@ extern "C" {
 #define PROTO_CART_FAULT         0x06u  /* 拒绝：故障态 */
 #define PROTO_CART_BADLEN        0x07u  /* 拒绝：载荷长度不对 */
 
-/* 各消息的载荷长度（正本 §4.2~§4.7） */
-#define PROTO_LEN_STATUS       19u
-#define PROTO_LEN_TARGET       11u
-#define PROTO_LEN_MODE          1u
-#define PROTO_LEN_ESTOP         1u
-#define PROTO_LEN_HEARTBEAT     1u
-#define PROTO_LEN_VERSION       2u
+/* 各消息的载荷长度（正本 §4.2~§4.7）
+ *
+ * 这些是**载荷**字节数（帧里的 N），不是整帧长度 —— 整帧 = 4 + N。
+ * 每个数都是把各字段的宽度加起来算出来的，不是"取个够大的值"。
+ * 载荷缓冲区的上限是 PROTO_MAX_PAYLOAD(32)，跟这里的 19 没有关系。
+ */
+#define PROTO_LEN_STATUS       19u   /* 4 关节实测 int16(8) + 4 关节目标 int16(8) + pitch int16(2) + 状态 u8(1) */
+#define PROTO_LEN_TARGET       11u   /* 4 关节目标 int16(8) + 时长 u16(2) + 曲线 u8(1) */
+#define PROTO_LEN_MODE          1u   /* 模式 u8：0 手动 / 1 自动 / 2 回零 / 3 清故障 */
+#define PROTO_LEN_ESTOP         1u   /* 0 = 复位，1 = 急停 */
+#define PROTO_LEN_HEARTBEAT     1u   /* 心跳序号 u8，0~255 自增；设备 3s 收不到判上位机离线 */
+#define PROTO_LEN_VERSION       2u   /* major u8 + minor u8，如 01 00 = 1.0 */
 
 /* 0x31 / 0x32 的载荷长度 */
 #define PROTO_LEN_PULSE_SET     4u    /* servo(u8) + pulse(u16) + flags(u8) */

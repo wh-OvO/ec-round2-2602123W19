@@ -76,6 +76,17 @@
 #define APP_HB_TIMEOUT_MS    3000u    /* 正本 §5：3 秒没收到心跳 */
 #define APP_HOMING_SHOW_MS   500u     /* bit1「正在回零」至少亮这么久（**不是**回零时长） */
 #define APP_BOOT_HOME_DELAY_MS 500u   /* T3：上电后等这么久再自动回零 */
+/* MPU6050 丢线宽容时间（可选模式 MPU6050_REQUIRED==0 才用）。
+ *
+ * 背景：MPU 只报 pitch / 做故障检测，不参与运动学。线松时 200ms 就停整臂太敏感：
+ * 接触抖一下，插补就停、还要上位机重发 0x20，机械臂看起来像“卡死”。
+ *
+ * 策略：
+ *   丢线 200ms（MPU6050_LOST_MS）→ 只置 bit4，不停；
+ *   连续丢线 200 + 700 = 900ms → 才置 bit2、停插补、hold。
+ * 这样短抖能自己过去；真拔线仍在 T4 要求的 1 秒内进入安全态（留 100ms 余量）。
+ * 严格模式 MPU6050_REQUIRED==1 不走这条，仍然 200ms 立即停。 */
+#define APP_MPU_STOP_DELAY_MS 700u
 
 /* 插补和上报现在是**两个独立节拍**，不再是同一个 20ms。
  *
@@ -116,6 +127,10 @@ static uint8_t  s_mode;                     /* PROTO_MODE_xxx */
 static uint8_t  s_fault;                    /* 故障态（急停），只能 0x21=3 清 */
 static uint8_t  s_sensor_fault;             /* T4: MPU6050 丢线/故障（与急停分开，可自恢复） */
 static uint8_t  s_i2c_fail;                 /* T4: 当前传感器失效（写进 bit4；底座那路在 arm_joint 内部） */
+#if (MPU6050_REQUIRED == 0)
+static uint8_t  s_mpu_bad_timing;           /* 1 = s_ms_mpu_bad 已开始计时（不能用 0ms 当哨兵） */
+static uint32_t s_ms_mpu_bad;               /* 本次连续丢线的起点，配合 APP_MPU_STOP_DELAY_MS */
+#endif
 static uint8_t  s_to_target;                /* 0x20 超时 */
 static uint8_t  s_to_hb;                    /* 心跳超时 */
 
@@ -172,6 +187,43 @@ static uint8_t  s_started;
 /* 调试模式标记：收到 0x31 置 1，收到 0x20 / 0x21 清 0。
  * 唯一的用途是 0x32 应答里那个"调试中"位，让上位机知道现在是不是在手动捅脉宽。 */
 static uint8_t  s_dbg;
+
+/* ==========================================================================
+ * 统一四态读取（不是 T6 的完整迁移表，只是把现有状态收口到一个入口）
+ *
+ * 真值仍然只有下面三个已有变量：
+ *   s_mode          手动 / 自动 / 回零
+ *   s_fault         急停锁存
+ *   s_sensor_fault  传感器丢失（可自恢复）
+ *
+ * 对外解释统一按 FAULT > HOMING > AUTO/MANUAL。这样答辩、状态位和以后新增的
+ * 诊断接口不会各写一套判断。0x10 的 bit0/bit1 仍按协议描述“模式”，不直接
+ * 等于这个四态枚举，所以 proto_app_status() 不重写那两位的现有语义。
+ * ========================================================================== */
+typedef enum
+{
+  APP_STATE_MANUAL = 0,
+  APP_STATE_AUTO,
+  APP_STATE_HOMING,
+  APP_STATE_FAULT
+} app_state_t;
+
+static app_state_t app_get_state(void)
+{
+  if ((s_fault != 0u) || (s_sensor_fault != 0u))
+  {
+    return APP_STATE_FAULT;
+  }
+  if (s_mode == PROTO_MODE_HOMING)
+  {
+    return APP_STATE_HOMING;
+  }
+  if (s_mode == PROTO_MODE_AUTO)
+  {
+    return APP_STATE_AUTO;
+  }
+  return APP_STATE_MANUAL;
+}
 
 /* ------------------------------------------------------------------------- */
 /* 小工具                                                                    */
@@ -231,6 +283,7 @@ static int16_t to_x10(float deg)
 uint8_t proto_app_status(void)
 {
   const uint32_t now = HAL_GetTick();
+  const app_state_t state = app_get_state();
   uint8_t st = 0u;
 
   if (s_mode != PROTO_MODE_MANUAL)
@@ -246,7 +299,7 @@ uint8_t proto_app_status(void)
   {
     st |= PROTO_ST_HOMING;                     /* bit1 正在回零 */
   }
-  if ((s_fault != 0u) || (s_sensor_fault != 0u))
+  if (state == APP_STATE_FAULT)
   {
     st |= PROTO_ST_FAULT;                      /* bit2 故障态（急停 / 传感器丢失） */
   }
@@ -1376,27 +1429,36 @@ void proto_app_poll(void)
 
 #else
 
-    /* ===== MPU6050_REQUIRED == 0：只放宽“从来没连上”这一种情况 =====
-     * ★ 宽容模式也必须“丢线就停 + 置 bit2”，否则 T4 的验收
-     *   「拔 SDA 后 1 秒内停止并上报故障」在默认配置（REQUIRED=0）下不成立。
-     *   为什么放宽不会挡调舵机：mpu6050_faulted() 已经区分了两种情况
-     *     · 从没连上 + REQUIRED=0 → f=0（不拦 T1/T2/T3）
-     *     · 连上过又丢线         → f=1（下面与严格模式同样的动作）
-     *   恢复仍自动：f=0 就清 s_sensor_fault；但不会自己接着跑，必须等新的
-     *   0x20 —— 拔插一次不会让手臂冲向几分钟前的旧目标。
-     *   REQUIRED 现在只决定“没装模块时是否一上电就锁臂”。 */
+    /* ===== MPU6050_REQUIRED == 0：可选件，丢线宽容 =====
+     * MPU 只报 pitch / 做故障检测，不参与运动学；线松时 200ms 就停整臂太敏感。
+     *   丢线 200ms（MPU6050_LOST_MS）→ 只置 bit4 告警，插补继续；
+     *   连续 200 + 700 = 900ms        → 才置 bit2、停插补、hold。
+     * 短抖能自己过去；真拔线仍在 T4「1 秒内停止」内（留 100ms 余量）。
+     * 恢复：f=0 清 bit4/bit2，但**不自动接着跑**——必须等新的 0x20，
+     * 避免拔插一次就朝几分钟前的旧目标冲过去。
+     * 严格模式 MPU6050_REQUIRED==1 不走这里，仍然 200ms 立即停。 */
     if (f != 0u)
     {
-      if (s_sensor_fault == 0u)
+      if (s_mpu_bad_timing == 0u)
       {
-        s_sensor_fault = 1u;
-        s_moving       = 0u;
-        arm_joint_hold_position();
+        s_mpu_bad_timing = 1u;
+        s_ms_mpu_bad     = now;
+      }
+
+      if ((uint32_t)(now - s_ms_mpu_bad) >= APP_MPU_STOP_DELAY_MS)
+      {
+        if (s_sensor_fault == 0u)
+        {
+          s_sensor_fault = 1u;
+          s_moving       = 0u;
+          arm_joint_hold_position();
+        }
       }
     }
     else
     {
-      s_sensor_fault = 0u;
+      s_mpu_bad_timing = 0u;
+      s_sensor_fault   = 0u;
     }
 
 #endif

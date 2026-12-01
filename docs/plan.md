@@ -6,20 +6,21 @@
 >
 > **规矩很短：动手前读 §1 和 §2 → 只改自己名下那块 → 改完在 §8 追加一行。**
 >
-> 最后更新：2026-11-29 21:04（固件 `9b95e8c`、验收资料 `fdc9961`、哈希回填 `8175ef2` 已提交；HEAD 为本状态板所在提交）。**新会话先读 §0 当前快照**；现行参数以 §5 为准，未完成事项只看 §9，最短交接见 §11。
-> 当前基线：Blue Pill、MPU6050 独占 I²C1 / AS5600 独占 I²C2（均 100 kHz）、TIM2 默认映射 J1/J2/J3/J4=`PA0/PA1/PA2/PA3`、J1 AS5600 闭环；当前共享树 Debug/Release FLASH 46212/44044 B，RAM 8624 B（含 17:43 急停失能改动）。**本次 J1 LUT 尚未烧录；最后确认的板上固件仍是 2026-11-29 12:31 的 PB0 回退版（旧 J1 线性换算），其 PB0/USB/传感器/PWM 功能尚未上板复测。**
+> 最后更新：2026-11-30 18:11（HEAD `45e857d`；MPU 宽容版已烧录校验；复位后 COM5 需物理拔插）。**新会话先读 §0 当前快照**；现行参数以 §5 为准，未完成事项只看 §9，最短交接见 §11。
+> 当前基线：Blue Pill、MPU6050 独占 I²C1 / AS5600 独占 I²C2（均 100 kHz）、TIM2 默认映射 J1/J2/J3/J4=`PA0/PA1/PA2/PA3`、J1 AS5600 闭环；当前共享树 Debug/Release FLASH 46264/44136 B（14:48 另一会话 `app_get_state` 改动，未烧），板上仍是 14:18 的 46212 B 镜像。**13:56 先烧含用户测断点 `if (1)` 的 `EC355671…`；14:14 恢复源码并重建 `66EC43B1…`；14:18 烧录校验成功。14:43 COM5 恢复，手动模式 bit0=0 确认恢复版；14:54 舵机上电后 J1 从 71.5° 动到 26.5°，随后 MPU6050/I²C1 间歇故障（`0x34` bit2+bit4）停在 26.5°，七点尚未复测。**
 
-## 0. 当前快照（2026-11-29 21:04）
+## 0. 当前快照（2026-11-30 14:57）
 
-- **仓库**：`feat/as5600-i2c2`，HEAD 为本状态板所在提交（**本条**）；前一提交为 `8175ef2`，验收资料为 `fdc9961`，固件快照为 `9b95e8c`。远端 `wh-OvO/ec-round2-2602123W19`（public），未 push。
-- **工作区**：固件与验收资料均已提交；除本状态板/AI 哈希回填外，剩余未提交项主要是 `Core/Inc/arm_cfg.h` 的用户既有注释与三份明确排除的未跟踪旧文档。`Core/Inc/arm_cfg.h` 禁止提交/还原。仍只允许按明确文件路径 add，详见 §6。
-- **硬件基线**：STM32F103C8T6 **Blue Pill**；野火双 USB 板因 3.3 V 实测 4.63 V 已停用。TIM2 默认映射输出 J1/J2/J3/J4 = `PA0/PA1/PA2/PA3`；不再使用 TIM4 或 TIM2 Remap。I²C1 `PB6/PB7` 只接 MPU6050，I²C2 `PB10/PB11` 只接 AS5600，两路当前均 100 kHz。KEY=`PB0`（下拉高有效），LED=`PC13`（低有效）。
+- **仓库**：`main`，HEAD `45e857d` + 本条提交；固件快照 `9b95e8c`、README/验收资料 `fdc9961`、状态板口径 `45e857d` 已提交。本轮把原先的本地 `feat/as5600-i2c2` 快进回 `main`，并提交四份 ARM 笔记、MPU 宽容与四态读取改动，随后 push `main`。远端 `wh-OvO/ec-round2-2602123W19`（public）。
+- **工作区**：本轮改动包括 `AI.MD`、README/COST/验收索引/设计说明/关联手册、设计说明 DOCX/PDF、双状态板，以及 `proto_app.c` 的四态读取与 MPU 900ms 宽容、`mpu6050.h`/`proto.h` 注释；四份 ARM 笔记（CubeMX 链接脚本、HAL 结构体与指针、工程 TypeDef、D 项与 60ms 滞后）本轮纳入提交。`proto_app.c` 的 `if (1)` 是用户测断点用的临时改动，已于 14:14 恢复为 `if (s_mode != PROTO_MODE_MANUAL)`；`rm_arm/Core/Inc/arm_cfg.h` 里有用户自己在 VS 写的注释，按用户本轮明确要求一并提交，只做局部 add，不覆盖、不改写。仍只允许按明确文件路径 add，详见 §6。
+- **硬件基线**：STM32F103C8T6 **Blue Pill**；野火双 USB 板因 3.3 V 实测 4.63 V 已停用。TIM2 默认映射输出 J1/J2/J3/J4 = `PA0/PA1/PA2/PA3`；不再使用 TIM4 或 TIM2 Remap。I²C1 `PB6/PB7` 只接 MPU6050，I²C2 `PB10/PB11` 只接 AS5600，两路当前均 100 kHz，已与学长沟通接受（任务书原文为 400 kHz）。J2/J3 当前 MG90S，也已沟通接受（任务书原文为统一 SG90）。KEY=`PB0`（下拉高有效），LED=`PC13`（低有效）。
 - **通信**：CDC 运行期只跑二进制协议（50 Hz 状态帧、drop-oldest TX）。PB0 低电平时 `app_startup_run()` 立即执行完整自检、启动 PWM，文本只走 USART1 115200，随后 `proto_app_init()` 接管 CDC；不等串口助手，不关闭 UART。PB0 高电平时 `app_startup_debug()` 最多等 USB 枚举 5 s：成功则独占 CDC 输出 UTF-8 完整自检与 LED/MPU 状态、不启动 PWM/协议；失败则返回正常启动。`main()` 只保留生成硬件初始化与 `app_init()`/`app_poll()` 调用。
 - **J1**：`ARM_JOINT_VEL` + AS5600，行程 `−180~+145°`、home 0；`base_read_deg()` 经 `arm_base_cal.c` 的 **7 点分段线性 LUT** 将 raw 映射到机械角。临时节点 raw=`15.120922/45.121672/153.874391/211.625834/238.626509/285.127672/311.378328` → mech=`145/90/0/−45/−90/−145/−180`；旧 `CENTER/ZERO/SCALE/SIGN` 仅留作历史 raw 反推，不参与闭环。PID 为 Kp 3.0 / Ki 1.0 / Kd 0，`U_MAX=200`、`U_KICK=35`、`I_MAX=25`、死区 1.5°。`ARM_BASE_DIAG_RAW=0`，raw 诊断模式仍可用（开启时禁止发 `0x20`）。读角失败当拍停 J1、对外报上次成功角并置 bit4。
-- **协议**：0x20 越限钳位后执行；0x34 越限**拒绝**（0x05）且不脏目标；故障态只认 `0x21=3` 清除。急停 `0x22=1` 停插补/hold 并关闭 J1–J4 四路 PWM、锁 bit2；清故障不自动恢复 PWM。MPU6050 丢线仍停插补/hold、保持最后脉宽并置 bit2+bit4，AS5600 读失败只停 J1、置 bit4；这两项均不符合任务书停止输出与 bit2+bit4 要求，列为待整改。
-- **运动学**：A1 的 `0x34` 已走 `kin_c2s → kin_ccs → kin_scs`；11-24 曾上板验证 4 个官方点，之后总排查改了运动行为，**最新版未复测**。
-- **验证基线**：2026-11-29 20:40 复核 Debug/Release `--clean-first` 均 `exit=0`，FLASH **46212/44044 B**，RAM **8624 B**；8 套主机单测 **28/40/21/33/16/53/1622/8** 全过；构建通过，保留 ST USB 模板/HAL 未使用参数与 linker RWX 告警（生成区不手工修）。旧 `CDC_IsHostOpen`/`s_host_open`/`wait_for_host`/`app_log_shutdown` 符号已清零。**J1 LUT 与急停失能改动均只完成编译与主机测试，未烧录、未上板；最后确认的板上固件仍是 12:31 的 PB0 回退版。2026-11-28 的 882 B 自检与文本→二进制抓包属于已被否决的旧门控固件。**
-- **当前待验收**：J1 LUT 需独立角度基准复测 7 个节点，确认 `0/+90/+145` 旧点是否仍成立、`−180/+145` 是否真是机械硬限位；急停需验证四路 PWM 同时停止、bit2 锁存、清故障不自动上电。未经用户明确授权不得烧录；急停测试前必须托住机械臂，避免 SG90 失能下垂。PB0 回退版已烧录并校验；其余 PB0/USB/传感器/PWM 复测仍待完成。
+- **协议**：0x20 越限钳位后执行；0x34 越限**拒绝**（0x05）且不脏目标；故障态只认 `0x21=3` 清除。急停 `0x22=1` 停插补/hold 并关闭 J1–J4 四路 PWM、锁 bit2；清故障不自动恢复 PWM。MPU6050 在 `MPU6050_REQUIRED==0` 下：丢线 200 ms 只置 bit4、不停插补；连续丢线 200+700=900 ms 才置 bit2、停插补并 hold，仍保持最后脉宽而非停止输出；AS5600 读失败只停 J1、置 bit4。两项仍未完全满足任务书“停止输出 + bit2+bit4”语义，列为待整改。2026-11-30 新增 `app_get_state()` 统一四态读取（FAULT>HOMING>AUTO/MANUAL），仅 `0x10` bit2 改走该入口；bit0/bit1 仍按模式位原语义，T6 完整迁移表仍未实现。
+- **运动学**：A1 的 `0x34` 已走 `kin_c2s → kin_ccs → kin_scs`；11-24 曾上板验证 4 个官方点，之后总排查改了运动行为，**最新版未复测**。臂长已量并写入 `rm_arm/Core/Inc/arm_cfg.h:384–435`：L1=43 mm（肩→肘）、L2=105 mm（肘→夹爪中心，含夹爪）；其他具体尺寸未量。ArmHost 的 105/95/42/44 模型仍待核对，不能混用。
+- **验证基线**：2026-11-29 20:40 复核 Debug/Release `--clean-first` 均 `exit=0`，FLASH **46212/44044 B**，RAM **8624 B**；8 套主机单测 **28/40/21/33/16/53/1622/8** 全过；构建通过，保留 ST USB 模板/HAL 未使用参数与 linker RWX 告警（生成区不手工修）。旧 `CDC_IsHostOpen`/`s_host_open`/`wait_for_host`/`app_log_shutdown` 符号已清零。**2026-11-30 13:56 已把当时工作区 Debug 镜像烧录并校验成功（45.13 KB，ELF SHA256=`EC355671…`）；该镜像含 17:43 急停失能与用户测断点用的 `proto_app.c` `if (1)`（bit0 强制置位）。14:14 已恢复 `if (s_mode != PROTO_MODE_MANUAL)` 并重建 Debug（ELF SHA256=`66EC43B1122BC659DD0E22E07846243E8C66CEEF836CEC39908F3063E3C18F93`）。14:18 已把恢复版 `66EC43B1…` 烧录并校验成功；复位后 COM5 再次打不开。14:43 COM5 恢复，CRC 校验抓 154 帧 `0x10`：`st=0x2B`（自动/回零/运动/超时），`q=(71.5,90.0,89.9,60.0)`、`tgt=(0,90,90,60)`，J1 3 s 内 71.4–71.5 不动；发 `0x21=1` 再 `0x21=0` 后 `st=0x28`，bit0=0，确认恢复版在跑。TIM2 `CR1=0x81`、`CCER=0x1111`、`PSC=35`（2 MHz）、`CCR1=2600`（1300 µs 满偏）、`CCR2=2600`、`CCR3=2998`（1499 µs）、`CCR4=2960`（1480 µs）。14:54 舵机上电后 J1 从 71.5° 动到 26.5°，随后 84 帧状态在 `0x20`/`0x34` 间跳（`0x34` = bit2+bit4），判断 MPU6050/I²C1 间歇掉线，故障停插补；目标仍 0，J1 停在 26.5°，七点未复测。** 2026-11-28 的 882 B 自检与文本→二进制抓包属于已被否决的旧门控固件。
+- **验证基线（2026-12-01 21:47）**：当前树 Debug/Release `--clean-first` 均 `exit=0`，FLASH **46304/44168 B**、RAM **8632 B**；8 套主机单测 **28/40/21/33/16/53/1622/8** 全过；**本轮未烧录、未上板**，板上仍是 11-30 18:11 烧录的 MPU 宽容版。
+- **当前待验收**：14:43 USB 已恢复，`0x10` 手动模式 bit0=0（恢复版确认）。14:54 舵机上电后 J1 从 71.5° 动到 26.5°，随后停在 26.5°；状态在 `0x20`/`0x34` 间跳，`0x34` = bit2+bit4，判断为 MPU6050/I²C1 间歇掉线（J1 AS5600 单独故障只置 bit4，不置 bit2；无急停、无越界）。**先关舵机电源，检查 MPU6050 的 SDA/SCL/3.3V/GND、舵机与 MCU 共地及走线干扰；目标仍是 0，故障态拒收了我发的 26.5° 锁定帧，不要直接再上电。** 等 `0x10` 的 bit2/bit4 消失后再发小目标。J1 能正常响应后再用独立角度基准复测 7 个节点，确认 `0/+90/+145` 旧点是否仍成立、`−180/+145` 是否真是机械硬限位；急停需验证四路 PWM 同时停止、bit2 锁存、清故障不自动上电。急停测试前必须托住机械臂，避免 SG90 失能下垂。15:31 用户报告 MPU I²C 一直跳、臂颤、发 `0x31` 脉宽不动；15:41 复查代码与 ArmHost 日志，故障首现于首条 `0x31` 后 8.2s，此前静止 21s 稳定，偏向舵机干扰/线材；代码 `bus_recover()` 无 9 clock、首个好读即清故障，待定改。PB0/USB/传感器/PWM 其余复测仍待完成。
 
 ---
 
@@ -149,7 +150,7 @@ USB CDC → proto_link.c → proto_frame.c → proto_app.c
 
 | 任务 | 代码状态 | 最近证据 / 缺口 |
 |---|---|---|
-| **T0** 板级自检 / 按键 / LED | ✅ 代码完成 | USART1 横幅、复位原因、PB0 按键翻转 PC13 LED、**1 Hz 闪烁**均已实现；PB0 上电 CDC 文本窗口已回退为最多等 USB 枚举 5 s；回退版已烧录校验，功能未上板复测 |
+| **T0** 板级自检 / 按键 / LED | ✅ 代码完成 | USART1 横幅、复位原因、PB0 按键翻转 PC13 LED、**1 Hz 闪烁**均已实现；PB0 上电 CDC 文本窗口已回退为最多等 USB 枚举 5 s；**当前固件 2026-11-30 14:18 已烧录校验；14:43 USB 已恢复，T0 仍未完整复测** |
 | **T1** 四路 PWM / 标定 | ✅ 代码完成 | J1/J2/J3/J4 = TIM2 CH1/CH2/CH3/CH4 的 `PA0/PA1/PA2/PA3`，默认映射、无 Remap，500~2500 µs；旧板/旧版本有四路波形与舵机实测。**新引脚与最新固件未上板** |
 | **T2** 多轴插补 | ✅ 代码完成 | 5 ms（200 Hz）插补 + 20 ms 上报；阶跃/梯形/S 三档 2026-11-13 已在野火板实测。11-24 插补拍改 `+=5 ms`、最多补 3 拍，**最新版未复测** |
 | **T3** 标定 / 限位 / 回零 | ✅ 代码完成 | 0x21=2 显式回零、上电自动回零与打断旧版已实测；当前 800 ms 回零、bit1 收尾、0x34 拒绝语义为总排查后的版本，**未复测** |
@@ -157,7 +158,7 @@ USB CDC → proto_link.c → proto_frame.c → proto_app.c
 | **T5a** USB CDC / 协议 | ✅ 代码完成 | 0x10/20/21/22/23/24/30~34 已实现；旧板长跑 86333 帧 0 错。总排查改了故障/越限/插补，**最新版未复测** |
 | **A1** 0x34 笛卡尔逆解 | ✅ 已实现并接协议 | `c2s → ccs → scs`；PC 全链路 1622 项；11-24 官方 4 点上板通过。之后总排查改了运动行为，**最新版未复测** |
 | **T5b** Custom HID | ⬜ 未实现 | 选做，默认不做 |
-| **T6** 四态状态机 | ⬜ 未实现 | 选做，默认不做 |
+| **T6** 四态状态机 | ⬜ 未实现 | 选做；2026-11-29 21:36 用户明确说“算了”，本轮确定暂不做，保持现状 |
 | **A2** 自制手柄 | ⬜ 未实现 | 选做，默认不做 |
 
 ---
@@ -175,7 +176,7 @@ USB CDC → proto_link.c → proto_frame.c → proto_app.c
 | **J1 = 360° 连续舵机 + AS5600 + PID 闭环** | 连续舵机没有位置反馈，必须外挂编码器；J1 行程是一条弧（−180~+145°），误差直接相减，不绕 ±180 |
 | **0x20 与 0x34 越限语义不同** | 0x20 按 T3 钳位后执行；0x34 直接拒绝并回 0x05，不能把不可达目标钳位后偷偷执行 |
 | **传感器丢线保持当前脉宽；急停关闭四路 PWM** | 2026-11-29 用户确认急停按协议“立即停止输出”：SG90 失能后会失去保持力矩、机械臂可能下垂。MPU 丢线仍停插补/hold、保持最后脉宽，**不符合任务书 T4“停止输出”**；AS5600 失败只停 J1/bit4，也不符合任意 I²C 失败置 bit2+bit4。急停后 0x21=3 只解锁，不自动恢复 PWM |
-| **长线阶段两路 I²C 暂用 100 kHz，并物理拆分** | 用户明确要求给 AS5600 单独一组 I²C 引脚，并选择 100 kHz。MPU6050 独占 I²C1，AS5600 独占 I²C2；这是对任务书 T4 400 kHz 的已知不符合项，线短/上拉规范后必须改回 400 kHz 并复测 |
+| **两路 I²C 保持 100 kHz，并物理拆分** | AS5600 独占 I²C2，MPU6050 独占 I²C1。用户确认 100 kHz 已与学长沟通接受（任务书原文为 400 kHz）；仍做线材、上拉、波形与拔线回归，但不再把改回 400 kHz 列为必做项 |
 | **`arm_pwm.c` 是纯执行层，`arm_pid.c` 是独立静态库** | PWM 层不得出现 I²C/故障处理；PID 只依赖自身接口，便于 PC 单测与复用 |
 | **A1 验收走 `c2s → ccs → scs`** | 0x34 先把笛卡尔坐标变球坐标，再经 CCS 求关节角、由 SCS 出口校验；三库零互相依赖 |
 
@@ -189,7 +190,7 @@ USB CDC → proto_link.c → proto_frame.c → proto_app.c
 | TIM2 | PSC 35 / ARR 39999 → 2 MHz tick → **0.5 µs/步**，50 Hz（20 ms）；CH1–CH4 统一驱动 J1–J4；TIM3 独立提供 1 ms 时基；不再使用 TIM4 | `rm_arm.ioc` / `main.c` / `arm_pwm.c` |
 | PWM 引脚 | J1 `PA0`、J2 `PA1`、J3 `PA2`、J4 `PA3`（TIM2 CH1/CH2/CH3/CH4，默认映射、无 Remap） | `README.md` 接线表 / `arm_pwm.c` |
 | 脉宽→CCR | `CCR = 脉宽µs × 2`；硬件边界 500~2500 µs | `arm_cfg.h` |
-| I²C1 / I²C2 | **均 100 kHz**；I²C1 `PB6/PB7` 只接 MPU6050，I²C2 `PB10/PB11` 只接 AS5600 | `app_cfg.h: ARM_I2C1_CLOCK_HZ` / `ARM_I2C2_CLOCK_HZ` |
+| I²C1 / I²C2 | **均 100 kHz（已沟通接受）**；I²C1 `PB6/PB7` 只接 MPU6050，I²C2 `PB10/PB11` 只接 AS5600 | `app_cfg.h: ARM_I2C1_CLOCK_HZ` / `ARM_I2C2_CLOCK_HZ` |
 | 插补 / 上报 | **5 ms（200 Hz）/ 20 ms（50 Hz）** | `ARM_INTERP_TICK_MS` / `APP_REPORT_MS` |
 | 回零 | 上电延迟 500 ms；回零时长 800 ms；bit1 最短展示 500 ms 且等待停稳 | `APP_BOOT_HOME_DELAY_MS` / `ARM_HOMING_MS` / `APP_HOMING_SHOW_MS` |
 | USB 文本窗口 | 按住 PB0 上电；最多等 USB 枚举 5 s，成功后持续输出 UTF-8 文本，不启动 PWM/协议；未枚举则返回正常启动 | `app_startup.c: app_startup_debug()` / `app_log.c` |
@@ -211,13 +212,13 @@ USB CDC → proto_link.c → proto_frame.c → proto_app.c
 
 ## 6. 提交状态（2026-11-29 21:04）
 
-- **HEAD / 远端**：分支 `feat/as5600-i2c2`，HEAD 为本状态板所在提交（**本条**）；前一提交 `8175ef2`，验收文档 `fdc9961`，固件快照 `9b95e8c`。远端 `git@github.com:wh-OvO/ec-round2-2602123W19.git`，未 push。
+- **HEAD / 远端**：分支 `main`，HEAD `45e857d` + 本条提交；固件快照 `9b95e8c`、验收文档 `fdc9961`、状态板最终口径 `45e857d` 已提交。本条提交四份 ARM 笔记、MPU 宽容、四态读取与用户 VS 注释，并 push `main`；远端 `git@github.com:wh-OvO/ec-round2-2602123W19.git`。
 - **已提交固件快照 `9b95e8c`**：I²C2 拆分、TIM2 默认四路 PWM、PB0/PC13 与 CubeMX 修复；正常启动立即执行、文本只走 USART1；PB0 逃课最多等 USB 枚举 5 s、独占 CDC 文本；J1 七点分段线性 LUT；急停四路 PWM 失能。删除旧 CDC 主机打开门控符号，旧线性常量降为历史反推数据。
-- **必须排除**：`Core/Inc/arm_cfg.h` 有用户既有注释修改，禁止 add/commit/reset/checkout。`docs/CubeMX链接脚本归因审计_2026-11-28.md` 是既有未跟踪文档，也不要夹带提交。只按明确文件路径提交，禁止 `git add -A`。
+- **本轮回填**：`Core/Inc/arm_cfg.h` 的用户 VS 注释按明确要求一并提交；四份 ARM 笔记（CubeMX 链接脚本、HAL 结构体与指针、工程 TypeDef、D 项与 60ms 滞后）本轮纳入提交。只按明确文件路径提交，禁止 `git add -A`。
 - **共享状态板**：根目录 `plan.md` 与仓库内 `docs/plan.md` 同步更新。
-- **最近提交**：本条（状态板最终口径）；`8175ef2` 哈希回填；`fdc9961` 验收资料；`9b95e8c` 固件快照；`53e0c37` 回填回零修补哈希；`19bd45c` 0x31/0x33 START 取消上电回零；`de2aa5b` 状态板哈希回填；`2b52a80` 状态板盘点；`93da29a` 注释统一。
-- **构建 / 单测**：2026-11-29 20:40 复核当前源码，Debug FLASH **46212 B** / RAM 8624 B、Release FLASH **44044 B** / RAM 8624 B；两套 `--clean-first` 全量构建 `exit=0`。8 套主机单测 **28/40/21/33/16/53/1622/8** 全过；20:58 又从提交对象 `9b95e8c` 导出干净归档，Debug/Release 构建与同 8 套单测再次通过。旧门控符号扫描为空，改动文本严格 UTF-8 无 BOM，`git diff --check` 通过。**未烧录、未上板。**
-- **烧录 / 诊断状态**：**PB0 回退版 Debug 已于 2026-11-29 12:31 通过 SWD 烧录并校验，MCU 已软件复位。** STM32CubeProgrammer 2.23.0 识别 STM32F103C8T6（Device ID `0x410`、3.28 V），下载 44.89 KB，`Download verified successfully`；Debug ELF SHA256=`2270ED6660F1770EBFF2AE6234A29F5945F0737B2FAD794D5F501E49549B6538`。**仅完成烧录/校验/复位，尚未复测 PB0、USB、I²C、KEY/LED 或 PWM，未上电舵机、未移动机械臂。** 2026-11-28 的旧门控抓包只作历史。
+- **最近提交**：`45e857d` 状态板最终口径；`8175ef2` AI/状态板哈希回填；`fdc9961` 验收资料；`9b95e8c` 固件快照；`53e0c37` 回填回零修补哈希；`19bd45c` 0x31/0x33 START 取消上电回零；`de2aa5b` 状态板哈希回填；`2b52a80` 状态板盘点；`93da29a` 注释统一。
+- **构建 / 单测**：2026-11-29 20:40 复核当前源码，Debug FLASH **46212 B** / RAM 8624 B、Release FLASH **44044 B** / RAM 8624 B；两套 `--clean-first` 全量构建 `exit=0`。8 套主机单测 **28/40/21/33/16/53/1622/8** 全过；20:58 又从提交对象 `9b95e8c` 导出干净归档，Debug/Release 构建与同 8 套单测再次通过。旧门控符号扫描为空，改动文本严格 UTF-8 无 BOM，`git diff --check` 通过。**2026-11-30 13:55 烧录前 Debug 重建：`--clean-first` 的 clean 因 ELF 被占用失败，Ninja 随后 53/53 全量重编并链接；增量 `cmake --build --preset Debug` `exit=0`。14:14 恢复 `if (s_mode != PROTO_MODE_MANUAL)` 后仅重编 `proto_app.c.obj` 并重链，`exit=0`，FLASH 仍 46212 B / RAM 8624 B；新 ELF SHA256=`66EC43B1…`。**
+- **烧录 / 诊断状态**：**2026-11-30 13:56 先烧 `EC355671…`（含用户测断点用的 `if (1)`），14:18 又烧恢复版 `66EC43B1…`；两次均 `Download verified successfully`。当前板上是 `66EC43B1…`。** STM32CubeProgrammer 2.23.0 识别 STM32F103C8T6（Device ID `0x410`、3.28 V），下载 45.13 KB。13:56 复位后 ArmHost 13:56:43 掉线，COM5 `SerialPort.Open` 在 `InitializeDCB` 报“设备没有发挥作用”；14:15 恢复后抓到 `0x10` `st=0x09`，确认当时板上仍是 `if (1)` 镜像。14:18 重烧恢复版后 **COM5 再次打不开**；SWD hotplug 采样 PC 在 `main`/`arm_joint`，未见 HardFault。**14:43 COM5 恢复，`0x10` 手动模式 bit0=0，恢复版确认。14:54 舵机上电后 J1 从 71.5° 动到 26.5°，随后状态在 `0x20`/`0x34` 间跳（bit2+bit4），判断 MPU6050/I²C1 间歇掉线，故障停插补；目标仍 0，J1 停在 26.5°。J1 七点尚未复测。** 2026-11-28 的旧门控抓包只作历史。
 
 > **历史证据边界**：下面 §6.1~§6.5 保留的是对应日期/板卡/版本的实测记录，不自动代表当前 Blue Pill 最新固件。§6.6 已改成当前 J1 口径；现行接线以 `README.md` 为准。
 
@@ -482,7 +483,7 @@ J1 当前已是 **360° 连续舵机 + AS5600 + PID 闭环**（`.kind = ARM_JOIN
 | 项 | 当前事实 | 后续动作 |
 |---|---|---|
 | **AS5600 SDA 拉低已恢复** | 23:11 曾 SDA=0；23:39 复检 SCL/SDA 均高但 I²C2 仍 BUSY；软件复位后 `s_present=1`、ErrorCode=0、SR1/SR2=0 | AS5600 已在线；物理拔插目标板 USB 数据线恢复 CDC 后再跑 50 Hz 监控 |
-| **烧录后 USB 短暂断开** | `-rst` 软件复位会使 CDC 断开并重新枚举；过早打开 COM 会报“设备没有发挥作用” | 等 COM 重新出现并稳定后再打开；重试 20 s 基线已通过（50.1 Hz、bit4/bit2=0、J1 最大跳变 0.1°） |
+| **烧录后 USB 短暂断开** | `-rst` 软件复位会使 CDC 断开并重新枚举；过早打开 COM 会报“设备没有发挥作用”。**2026-11-30 13:56 烧录后复现**：COM5 设备状态 OK，`SerialPort.Open` 在 `InitializeDCB` 失败，ArmHost 掉线；等待 20 s、ST-Link 复位、关闭 ArmHost 均无效，**14:15 重新插拔/重连后恢复；14:18 重烧后再次复现；14:43 再次恢复** | 先物理拔插目标板 USB/断电重上电，再打开 COM；恢复后重跑 50 Hz 监控。若拔插仍失败，再查 USB 时钟/中断与 `usbd_cdc_if.c` |
 | **I²C 长线与共享总线故障** | 拔掉 AS5600 后状态回到 50 Hz、MPU 恢复，强烈指向 AS5600 支路；外露铜丝杜邦线是嫌疑但**尚未证明是唯一根因**。现已拆成两路并暂用 100 kHz | 去掉外露铜丝、检查两端与上拉/短路；USB-only 做 AS5600 插拔 A/B，再接舵机。线材整改后必须恢复任务书要求的 400 kHz 并复测 |
 | **AS5600 磁铁脱落盲区** | 正常读只取 ANGLE，不查 STATUS.MD；磁铁脱落但数据仍变化时不报 | 已知 P1，收尾期不改；答辩说明 |
 | **应答槽可能被覆盖** | 50 Hz 状态帧与命令应答共用一个待发槽，后到者可能覆盖前一条 | 已知 P1；要修需加 2~3 深应答队列 |
@@ -490,7 +491,7 @@ J1 当前已是 **360° 连续舵机 + AS5600 + PID 闭环**（`.kind = ARM_JOIN
 | **0x31 底座 bit3 语义** | 手动写底座脉宽时 bit3 可能仍报“静止” | 已知 P1；当前先用 0x32 调试标志判断 |
 | **bit4 不等于整臂已停** | MPU 丢线会停插补/hold + bit2；AS5600 读失败只停 J1 + bit4，不自动置 bit2、不冻结其它关节 | 上位机/验收不能只凭 bit4 推断整臂状态 |
 | **运动学模型不一致** | 固件 L1=43 / L2=105；ArmHost 自算模型是上臂 105 / 前臂 95 / 夹爪 42 / 肩高 44，末端显示差一倍 | 交付前实测肩→肘、肘→夹爪；0x34 可达性以实测固件模型为准 |
-| **J1 LUT 是临时拟合** | 7 个 raw 节点由旧固件的整数显示值反推，机械位置由用户目测；正侧旧点未复测，未标定 raw 空白弧中点附近有不连续跳变 | 用独立角度基准复测；确认两端硬限位；未经授权不烧录 |
+| **J1 LUT 是临时拟合** | 7 个 raw 节点由旧固件的整数显示值反推，机械位置由用户目测；正侧旧点未复测，未标定 raw 空白弧中点附近有不连续跳变。**2026-11-30 13:56 已随当前 Debug 烧录，但 USB CDC 未恢复，7 点尚未复测** | USB 恢复后立即用独立角度基准复测；确认两端硬限位；不得把反推节点当最终标定 |
 | **文档漂移** | `docs/AS5600_零点标定_实操.md` 与 `docs/T1_角度脉宽映射_说明.md` 已于 2026-11-29 20:48 按七点 LUT、当前 J4 标定与 500/2500 硬钳位重写；`arm_joint.c` 的旧 ±179 注释已于 17:43 订正 | 本状态板、`arm_base_cal.c` 与两份手册是当前口径 |
 | **CDC 主机打开门控已回退（历史）** | 2026-11-28 17:05 旧固件抓包：882 B UTF-8 自检仅一次，随后 295 个 `0x10` + 5 个 `0x23` 帧 CRC 全对，约 50 Hz；证明旧自检字节本身有效 | 当前源码已删除主机打开门控；回退版已于 2026-11-29 12:31 烧录校验，PB0 两种模式仍须上板验收 |
 
@@ -548,11 +549,29 @@ J1 当前已是 **360° 连续舵机 + AS5600 + PID 闭环**（`.kind = ARM_JOIN
 
 | 时间 | 谁 | 动了哪些文件 | 做了什么 | 提交 | 编译 | 烧录 |
 |---|---|---|---|---|---|---|
-| 2026-11-29 20:48 | 当前会话（验收资料与仓库快照） | `CMakeLists.txt`、`rm_arm.ioc`、Core/App/USB/TIM2/I²C 固件、`tests/arm_base_cal_selftest.c`、相关固件文档；`README.md`、`COST.md`、`.gitignore`、`AI.MD`、验收索引/原理图检查表/设计说明/安全表 DOCX+PDF、状态图与双状态板 | 按用户要求先提交当前固件快照，再整理任务书资料：README 改为 T0～T5a/G1～G5/D/A1 的验收导航；补 BOM 与实际花销空白模板、原理图标注检查表、逐项证据索引；重写 J1 七点标定与 T1 脉宽手册，清除旧坐标/旧安全窗漂移；明确金额、官方原理图、实测值、视频、上板回归仍缺，并披露 J2/J3 型号、100 kHz 与 I²C 故障语义不合规 | `9b95e8c`（固件）；本条（文档） | ✅ Debug/Release `--clean-first exit=0`，FLASH 46212/44044 B、RAM 8624 B；8 套主机单测 28/40/21/33/16/53/1622/8 全过；文档链接与 `git diff --check` 检查 | ❌ 未烧录、未上板 |
+| 2026-12-01 21:55 | 当前会话（提交/push） | `Core/Src/proto_app.c`、`Core/Inc/mpu6050.h`、`Core/Inc/proto.h`、四份 ARM 笔记、README/AI/COST/验收/设计说明/检查表、双状态板 | 把本地 `feat/as5600-i2c2` 快进回 `main` 并删除两个多余本地分支；提交 `app_get_state()` 四态读取、MPU 200ms 只报 bit4 / 900ms 才停臂、协议载荷长度注释、四份 ARM 理解笔记与文档口径。`Core/Inc/arm_cfg.h` 的用户 VS 注释按明确要求一并提交，只做局部 add、不覆盖。Debug/Release `--clean-first` 均 exit=0，FLASH **46304/44168 B**、RAM **8632 B**；8 套主机单测 28/40/21/33/16/53/1622/8 全过；随后 push `main` | 本条提交 | ✅ Debug/Release + 8 套单测 | ❌ 未烧录、未上板 |
+| 2026-12-01 21:35 | 会话 I（D 项说明） | `rm_arm/docs/D项与舵机60ms滞后_说明.md`、根 `plan.md`、`rm_arm/docs/plan.md` | 用户要求把“60 ms 导致 D 项不可用”写成项目文档。新增说明：60 ms 是 `tests/pid_loop_sim.c` 的 `SERVO_TAU_S` 建模时间常数，不是固件 `HAL_Delay`；拆开 5 ms 控制节拍、0~20 ms PWM 帧等待、60 ms 一阶响应、50 ms D 低通；给出 α=0.0769、阶跃 63/86/95%、相位滞后表；说明 12 位 AS5600 量化 17.6°/s、±180° 接缝 72000°/s 与 `D_MAX=1000` 闸门；明确 `Kd=0` 是主动选择，并给出 J1 阶跃测 τ 的方法与重开 D 的检查表。纯文档，未改代码 | 本轮提交 | —（纯文档，未改代码，未重编） | ❌ 未烧录 |
+| 2026-11-30 22:43 | 会话 F（协议注释） | `Core/Inc/proto.h`、根 `plan.md`、`rm_arm/docs/plan.md` | 用户盯着 `PROTO_LEN_STATUS/TARGET/MODE/ESTOP/HEARTBEAT/VERSION` 问「这都是什么状态」—— 查下来这六行是全文件**唯一没有注释**的（同段的 `PROTO_LEN_CART`/`PULSE`/`SENSOR`/`CALIB` 都写了逐字节分解），补上：块注释说明「LEN 是**载荷**字节数 N、不是整帧长度，整帧 = 4 + N；上限是 `PROTO_MAX_PAYLOAD`(32)，与 19 无关」，六个宏逐条标字节构成（STATUS 19 = 实测 8 + 目标 8 + pitch 2 + 状态 1；TARGET 11 = 关节 8 + 时长 2 + 曲线 1；MODE/ESTOP/HEARTBEAT 各 1；VERSION 2 = major+minor）。**纯注释改动**：`git diff --stat` 为 12 插入 7 删除，逐行核对无代码变化 | 本轮提交 | ✅ `cmake --build --preset Debug` exit=0，FLASH **46304 B / 70.65%**、RAM **8632 B / 42.15%** —— 与 17:57 那行**逐位相同**，反证注释不产码 | ❌ 未烧（纯注释） |
+| 2026-11-30 18:11 | 当前会话（烧 MPU 宽容版） | `build/Debug/rm_arm.elf`、根 `plan.md`、`docs/plan.md` | 用户说“烧”。烧前关闭 ArmHost PID 10300，COM5 可正常打开。STM32_Programmer_CLI 2.23.0 / ST-LINK SN `37FF71064E573436CC0B1A43` / SWD `mode=UR`，Device `0x410`、3.28V，下载 **45.22 KB**，`Download verified successfully`，MCU Reset。烧录 ELF SHA256=`68A27F95…53CFCA`（含 900ms 宽容逻辑）。复位后 COM5 `SerialPort.Open` 报“连到系统上的设备没有发挥作用”，与历次 `-rst` 后 CDC 卡死一致，**需物理拔插目标板 USB 后复测**；目前尚未看到 `0x10`，未验证 900ms 行为和短抖不停 | 未提交 | ✅ 烧录 + Verify 通过 | ❌ 复位后 CDC 未恢复；未复测 |
+| 2026-11-30 17:57 | 当前会话（MPU 丢线宽容） | `Core/Src/proto_app.c`、`Core/Inc/mpu6050.h`、根 `plan.md`、`docs/plan.md` | 用户确认故障是 **MPU6050 线松，不是 AS5600**，并选择 A：宽容 900ms。`MPU6050_REQUIRED==0` 下改成：`mpu6050_faulted()` 200ms 仍只置 bit4、**不停插补**；连续丢线 200+700=900ms 才置 `s_sensor_fault`/bit2、停插补、`arm_joint_hold_position()`。短抖能自己过去；真拔线仍在 T4「1 秒内停」内（留 100ms），V1.2 的 bit2/bit4 定义完全没动。严格模式 `MPU6050_REQUIRED==1` 不走这条，仍 200ms 立即停。Debug 构建 exit=0，FLASH **46304 B / 70.65%**、RAM **8632 B / 42.15%**，ELF SHA256=`68A27F95…53CFCA`。**未烧录** | 本轮提交 | ✅ `cmake --build --preset Debug` exit=0 | ❌ 未烧录；未上板验证 900ms 窗口和短抖不停 |
+| 2026-11-30 17:29 | 当前会话（上位机串口修复） | `ArmHost-src/_refs/System.IO.Ports.dll`、`ArmHost-v1.3-i2csplit/` | 用户截图报 `连接失败：System.IO.Ports is currently only supported on Windows`。原因：`_refs` 里 37648 B 的是**引用桩（ref assembly）**，不是 Windows 实现。换成 NuGet `system.io.ports/10.0.0/runtimes/win/lib/net10.0/System.IO.Ports.dll`（89360 B）后重建 App。启动新包并用 UIA 点“连接”实测：COM5 打开成功，**RX 262 帧、CRC 0、49.9 Hz**，设备识别为 `USB 串行设备 (COM5)`，`st=0x2B`（自动·回零中·运动中·指令超时）；**bit4=0，说明这次 AS5600 读成功**。测试后已关闭进程，COM5 已释放。**未验证真实故障时 chip 切换**；`Describe(0x31)` 单测仍是 `自动·I²C2(AS5600) 失效·指令超时` | 未提交 | ✅ App 重建 0 错误；✅ 实机连接 262 帧/CRC 0 | ❌ 未烧录；AS5600 故障是否根除未确认 |
+| 2026-11-30 17:21 | 当前会话（上位机 I²C 分开） | `ArmHost-src/ArmHost.Core/ArmHost.Core.Protocol/StatusBitsExtensions.cs`、`ArmHost-src/ArmHost.App/ArmHost.App/MainWindow.xaml.cs`、新包 `ArmHost-v1.3-i2csplit/` | 用户要求把 I²C1(MPU) / I²C2(AS5600) 报错分开。固件 bit4 是共用的，上位机改用 bit2 区分：**bit4+bit2 → I²C1(MPU)**（MPU 丢失会进 `APP_STATE_FAULT`），**bit4 单独 → I²C2(AS5600)**。改 `Describe/Decode` 的状态文本、`ChipNames` 从 7 个扩到 8 个、`UpdateStatusChips` 拆成两个 chip、Toast/LogEvent 也按 bit2 报具体是哪一路。`dotnet build` Core/App 均 0 错误；`--selftest` exit=0；`--render-preview` 已看 1660×960，chips 正常显示 `I²C1(MPU)`/`I²C2(AS5600)`，其余布局未挤坏。新包未覆盖 `ArmHost-v1.2`。**限制：bit2 也被急停/越界复用，bit2+bit4 同时出现且不是 MPU 时会误判成 I²C1；要彻底分开必须固件给底座故障单独一位（bit6 目前被 `PROTO_ST_RESERVED` 强制为 0）** | 未提交 | ✅ 上位机 Core/App 编译、自检、预览 | ❌ 未上板验证真实故障切换 |
+| 2026-11-30 17:04 | 当前会话（原地目标区分 AS5600） | 根 `plan.md`、`rm_arm/docs/plan.md` | 用户说“发”。发 `0x20`：`A5 20 0B C0 00 18 05 E1 03 8C 01 00 00 00 14`，目标=(19.2,130.4,99.3,39.6)、时长 0、profile 0。6s 抓 241 帧、CRC 0：`tgt` 立即变成当前角，q4 39.6→38.4，**`st` 仍 `0x31`、bit4 不灭**，pitch 17.6，q1 仍 19.2。排除“手动模式遗留 `s_base_fault`”，确认 **J1 AS5600/I²C2 活故障**；MPU6050 正常（pitch 非 0、bit2=0）。下一步查 AS5600 的 PB10/PB11、3.3V/GND、磁铁 | 未提交 | ✅ 未改代码 | ❌ 未上板；AS5600 待查 |
+| 2026-11-30 16:56 | 当前会话（直接抓 COM5 60s） | 根 `plan.md`、`rm_arm/docs/plan.md` | 用户让直接抓 MPU。独占 COM5 抓 60s：2384 帧、CRC 0；`q=(19.2,130.4,99.3,39.6)`、`tgt=(45,120,110,10)` 全程冻结，`st` 恒 `0x31`（AUTO+I2C+TO），**bit2=0**；`pitch` 81.7→38.8→20~80→17 连续变化，证明 MPU 仍在读。`bit4` 由 `s_i2c_fail` 与 `arm_joint_base_fault()` 相或（`proto_app.c:298`），MPU 正常时只能来自 J1 AS5600；q1 冻结符合底座读失败停 J1。帧率 39.6Hz（非 50Hz），主循环被拖慢。结论：当前跳的不是 MPU I2C，是 J1 AS5600/I2C2（或手动模式遗留 `s_base_fault`）。未发命令 | 未提交 | ✅ 未改代码 | ❌ 未上板；待区分 AS5600 活故障/手动遗留 |
+| 2026-11-30 15:41 | 当前会话（MPU 代码复查） | 根 `plan.md`、`rm_arm/docs/plan.md` | 用户 15:31 报告 MPU I²C 一直跳、臂颤、发 `0x31` 脉宽不动。复查 `mpu6050.c`/I²C1 初始化与 ArmHost 日志：15:02:30–15:02:50 静止时 `st=0x00/0x20`、`pitch=62.1` 稳定；15:02:42.910 首条 `0x31`（J2 1499µs），15:02:51.093 首现 `st=0x14`（bit2+bit4）、`pitch=0.0`，故障与舵机动作强相关，不是固定代码路径。代码弱点：`bus_recover()` 只 DeInit/Init，没有 9 clock 清总线；`s_sensor_fault` 在首个好读即清，坏线上会 200ms 级反复；`probe()` 每 500ms 双地址重探。未改代码；COM5 被 ArmHost 占用，ST-Link 当前未识别 | 未提交 | ✅ 未改代码 | ❌ 未上板，待硬件排查 |
+| 2026-11-30 14:48 | 当前会话（四态读取收口） | `rm_arm/Core/Src/proto_app.c`、根 `plan.md`、`rm_arm/docs/plan.md` | 用户要求把 B+ 的 `app_get_state` 思路抄来。新增内部 `app_state_t` 与静态 `app_get_state()`，按 FAULT>HOMING>AUTO/MANUAL 收口现有 `s_mode`/`s_fault`/`s_sensor_fault`；`proto_app_status()` 仅 bit2 改走该入口，bit0/bit1 保持原模式语义，未实现 T6 迁移表。Debug/Release `--clean-first` `exit=0`，FLASH 46264/44136 B、RAM 8624 B；8 套主机测试 28/40/21/33/16/53/1622/8 全过 | 未提交 | ✅ Debug/Release `--clean-first` `exit=0`；8 套主机测试全过 | ❌ 未烧录、未上板 |
+| 2026-11-30 14:55 | 当前会话（J1 上电后故障） | 根 `plan.md`、`rm_arm/docs/plan.md` | 用户“忘上了”（舵机电源）。上电后 J1 从 71.5° 动到 26.5°，随后停在 26.5°；84 帧 `0x10` 中状态在 `0x20`（仅超时）与 `0x34`（bit2+bit4）之间跳，`q=(26.5,90,89.9,60)`、`tgt=(0,90,90,60)`，bit3=0。判断为 MPU6050/I²C1 间歇掉线（J1 AS5600 单独故障只置 bit4，不置 bit2；无急停、无越界）。故障态把 `0x20` 目标 26.5° 锁定帧拒收，目标仍是 0；未自动恢复，J1 停在 26.5° | 未提交 | ✅ 未改代码 | ✅ J1 舵机/AS5600 已证明能响应；❌ MPU6050 间歇故障，七点未测 |
+| 2026-11-30 14:43 | 当前会话（上板只读 + 模式确认） | 根 `plan.md`、`rm_arm/docs/plan.md` | 用户“开”。COM5 恢复，CRC 校验抓 154 帧 `0x10`：`st=0x2B`（自动/回零/运动/超时），`q=(71.5,90.0,89.9,60.0)`、`tgt=(0,90,90,60)`；J1 3 s 内 71.4–71.5 不动。发 `0x21=1`（自动）再 `0x21=0`（手动）后 `st=0x28`，bit0=0，确认板上是恢复版。TIM2 `CR1=0x81`、`CCER=0x1111`、`PSC=35`（2 MHz）、`CCR1=2600`（1300 µs 满偏）、`CCR2=2600`、`CCR3=2998`（1499 µs）、`CCR4=2960`（1480 µs）。判断 PWM 在输出但 J1 无机械响应：舵机电源未开/信号线松/机械卡阻，待人工确认。未发 `0x20`，未做七点 | 未提交 | ✅ 未改代码 | ✅ USB 已恢复、恢复版确认；❌ J1 不动，七点未测 |
+| 2026-11-30 14:18 | 当前会话（重烧恢复版） | 根 `plan.md`、`rm_arm/docs/plan.md` | 用户“烧”。按 14:14 重建的 `66EC43B1…` / `build/Debug/rm_arm.elf` 重烧：SWD `mode=UR`，45.13 KB，`Download verified successfully`，MCU Reset。板载现为 `if (s_mode != PROTO_MODE_MANUAL)` 恢复版。复位后 COM5 再次打不开（`InitializeDCB`）；SWD hotplug 采样 PC 在 `main`/`arm_joint`，未见 HardFault；J1 七点未复测 | 未提交 | ✅ 烧录前 14:14 Debug 构建 `exit=0`，FLASH **46212 B** / RAM **8624 B** | ✅ 已烧录并校验；❌ 复位后 USB CDC 打不开、J1 未复测 |
+| 2026-11-30 14:14 | 当前会话（恢复 `if (1)`） | `rm_arm/Core/Src/proto_app.c`、根 `plan.md`、`rm_arm/docs/plan.md` | 用户说明 `if (1)` 是他测断点用的临时改动。把 `proto_app_status()` 恢复为 `if (s_mode != PROTO_MODE_MANUAL)`；`git diff -- Core/Src/proto_app.c` 为空（该文件已与 HEAD 一致）。重编 Debug 成功，FLASH 46212 B / RAM 8624 B，新 ELF SHA256=`66EC43B1122BC659DD0E22E07846243E8C66CEEF836CEC39908F3063E3C18F93`；新 ELF 未烧录，板上仍是 13:56 的 `EC355671…` | 未提交 | ✅ `cmake --build --preset Debug` `exit=0`，仅重编 `proto_app.c.obj` 并重链 | ❌ 新 ELF 未烧录；板上仍是含 `if (1)` 的 `EC355671…`；USB CDC 仍打不开，J1 未复测 |
+| 2026-11-30 13:56 | 当前会话（J1 LUT 烧录） | 根 `plan.md`、`rm_arm/docs/plan.md` | 用户“烧一下现在开测”明确授权。按当前工作区 Debug 镜像烧录：STM32CubeProgrammer 2.23.0 / SWD `mode=UR`，Device ID `0x410`、3.28 V，下载 45.13 KB，`Download verified successfully`，MCU Reset。镜像含 17:43 急停失能与 13:43 未提交 `proto_app.c` 的 `if (1)`（bit0 强制置位）。复位后 ArmHost 13:56:43 掉线；COM5 设备状态 OK，但 `SerialPort.Open` 在 `InitializeDCB` 报“设备没有发挥作用”，等待 20 s、关闭 ArmHost、ST-Link 复位均未恢复；SWD hotplug 采样 PC 在 `proto_app_poll`/`proto_link`/`arm_joint`，未见 HardFault。J1 七点未复测 | 未提交 | ✅ 烧录前 Debug 重建：`--clean-first` 的 clean 因 ELF 被占用失败，Ninja 随后 53/53 全量重编并链接；增量 `cmake --build --preset Debug` `exit=0`，FLASH **46212 B** / RAM **8624 B**；ELF SHA256=`EC3556712749C3B39AE5B4CD25803E9B6E4948C4235D09E57C3A241A37C691CD` | ✅ 已烧录并校验；❌ 复位后 USB CDC 打不开、J1 未复测、未做急停/运动验收 |
+| 2026-11-29 21:56 | 当前会话（验收口径修订） | `rm_arm/AI.MD`、`rm_arm/README.md`、`rm_arm/COST.md`、验收索引、设计说明、原理图检查表、T1/T4/AS5600/接线/总排查手册、设计说明 DOCX/PDF；双状态板 | 按用户确认把 AI 记录改为逻辑/架构/调用说明并加遗漏声明；100 kHz 与 MG90S 记为已沟通接受；视频不要求；花销待汇总；臂长引用 `rm_arm/Core/Inc/arm_cfg.h` 实测值；其余尺寸未量。开发板原理图图片当前未收到可读附件，待重传 | 未提交 | ✅ Debug `--clean-first exit=0`，FLASH 46212 B、RAM 8624 B；文档链接、DOCX/PDF 与差异检查 | ❌ 未烧录、未上板 |
+| 2026-11-29 20:48 | 当前会话（验收资料与仓库快照） | `CMakeLists.txt`、`rm_arm.ioc`、Core/App/USB/TIM2/I²C 固件、`tests/arm_base_cal_selftest.c`、相关固件文档；`README.md`、`COST.md`、`.gitignore`、`AI.MD`、验收索引/原理图检查表/设计说明/安全表 DOCX+PDF、状态图与双状态板 | 按用户要求先提交当前固件快照，再整理任务书资料：README 改为 T0～T5a/G1～G5/D/A1 的验收导航；补 BOM 与实际花销空白模板、原理图标注检查表、逐项证据索引；重写 J1 七点标定与 T1 脉宽手册，清除旧坐标/旧安全窗漂移；明确金额、官方原理图、实测值、视频、上板回归仍缺，并披露 J2/J3 型号、100 kHz 与 I²C 故障语义不合规 | `9b95e8c`（固件）；`fdc9961`（文档） | ✅ Debug/Release `--clean-first exit=0`，FLASH 46212/44044 B、RAM 8624 B；8 套主机单测 28/40/21/33/16/53/1622/8 全过；文档链接与 `git diff --check` 检查 | ❌ 未烧录、未上板 |
 | 2026-11-29 21:02 | 当前会话（验收资料哈希回填） | `AI.MD`、`docs/plan.md`；根 `plan.md` 同步 | 回填第 63 条提交 `fdc9961`；订正历史缺标为 30 条并确认 `11b2b08` 已有尾行；更新状态板 HEAD 与 P0 待整改口径 | `8175ef2` | ✅ `git show`/reflog/tree 对照、Markdown 链接与 `git diff --check` | ❌ 未烧录、未上板 |
-| 2026-11-29 21:04 | 当前会话（状态板最终口径） | `AI.MD`、`docs/plan.md`；根 `plan.md` 同步 | 回填第 64 条哈希 `8175ef2`；状态板 HEAD 改为稳定的“本条所在提交”；验收资料与 P0/P1 缺口定稿 | **本条** | ✅ `git log`、提交计数、Markdown 链接与 `git diff --check` | ❌ 未烧录、未上板 |
-| 2026-11-29 18:11 | 当前会话（5.3 设计说明草稿） | 新增 `docs/system_block_diagram.png`、`interpolation_algorithm.png`、`priority_scheduling.png`、`design_spec_5_3_draft_2026-11-29.md`、`design_spec_5_3_draft_editable_2026-11-29.docx/.pdf`、`power_interface_safety_checklist_draft_2026-11-29.md`、`power_interface_safety_checklist_draft_editable_2026-11-29.docx/.pdf`、`create_design_spec_docx_20261129.py`；根 `plan.md`、`rm_arm/docs/plan.md` | 补齐硬件系统框图、5 ms 四轴插补公式/参数、裸机主循环与功能优先级图；生成 2 页设计说明和 1 页供电/接口检查表的可编辑 DOCX + 带文字层 PDF。两张状态机图明确标为“现状辅助材料”，不宣称 T6 已完成。实际花销、官方原理图截图、安全检查实测值、实测臂长仍标为待补，未编数 | 未提交 | ✅ 未改固件，无需编译；DOCX 已重开核对，PDF 为 2+1 页且文字可提取，PNG/PDF 已用 LibreOffice Kit 渲染并逐页目检，无缺字/裁切 | ❌ 未烧录、未上板 |
-| 2026-11-29 17:50 | 当前会话（状态机架构梳理） | 新增 `docs/state_machine_architecture_2026-11-29.md`、`docs/state_machine_layers.png`、`docs/state_machine_transitions.png`；根 `plan.md`、`rm_arm/docs/plan.md` | 按当前源码画出模块/状态分层与状态转换图。结论：不是 X-macro，也不是单一 enum HSM；当前是粗粒度 `s_mode` + 运动/回零/调试/安全等正交标志 + status 投影。记录 `boot_home_active` 与人工接管、`s_dbg` 与 `s_manual[j]`、bit2 多义、J1 局部故障、超时仅告警等隐式状态风险 | 未提交 | ✅ 未改固件，无需编译；文档与两张 PNG 已生成并目检 | ❌ 未烧录、未上板 |
+| 2026-11-29 21:36 | 当前会话（T6 范围确认） | 根 `plan.md`、`rm_arm/docs/plan.md` | 用户在评估最小四态状态机方案后说“算了”；据此将 T6 明确记录为暂不做，保持当前“三模式 + 独立故障标志”架构，不新增 enum/迁移层、不改 PB0 运行期行为。仅更新共享状态板，未动固件 | 未提交 | ✅ 未改代码，无需编译 | ❌ 未烧录、未上板 |
+| 2026-11-29 21:04 | 当前会话（状态板最终口径） | `AI.MD`、`docs/plan.md`；根 `plan.md` 同步 | 回填第 64 条哈希 `8175ef2`；状态板 HEAD 改为稳定的“本条所在提交”；验收资料与 P0/P1 缺口定稿 | `45e857d` | ✅ `git log`、提交计数、Markdown 链接与 `git diff --check` | ❌ 未烧录、未上板 |
+| 2026-11-29 18:11 | 当前会话（5.3 设计说明草稿） | 新增 `rm_arm/docs/system_block_diagram.png`、`interpolation_algorithm.png`、`priority_scheduling.png`、`design_spec_5_3_draft_2026-11-29.md`、`design_spec_5_3_draft_editable_2026-11-29.docx/.pdf`、`power_interface_safety_checklist_draft_2026-11-29.md`、`power_interface_safety_checklist_draft_editable_2026-11-29.docx/.pdf`、`create_design_spec_docx_20261129.py`；根 `plan.md`、`rm_arm/docs/plan.md` | 补齐硬件系统框图、5 ms 四轴插补公式/参数、裸机主循环与功能优先级图；生成 2 页设计说明和 1 页供电/接口检查表的可编辑 DOCX + 带文字层 PDF。两张状态机图明确标为“现状辅助材料”，不宣称 T6 已完成。实际花销、官方原理图截图、安全检查实测值、实测臂长仍标为待补，未编数 | 未提交 | ✅ 未改固件，无需编译；DOCX 已重开核对，PDF 为 2+1 页且文字可提取，PNG/PDF 已用 LibreOffice Kit 渲染并逐页目检，无缺字/裁切 | ❌ 未烧录、未上板 |
+| 2026-11-29 17:50 | 当前会话（状态机架构梳理） | 新增 `rm_arm/docs/state_machine_architecture_2026-11-29.md`、`rm_arm/docs/state_machine_layers.png`、`rm_arm/docs/state_machine_transitions.png`；根 `plan.md`、`rm_arm/docs/plan.md` | 按当前源码画出模块/状态分层与状态转换图。结论：不是 X-macro，也不是单一 enum HSM；当前是粗粒度 `s_mode` + 运动/回零/调试/安全等正交标志 + status 投影。记录 `boot_home_active` 与人工接管、`s_dbg` 与 `s_manual[j]`、bit2 多义、J1 局部故障、超时仅告警等隐式状态风险 | 未提交 | ✅ 未改固件，无需编译；文档与两张 PNG 已生成并目检 | ❌ 未烧录、未上板 |
 | 2026-11-29 17:43 | 当前会话（急停失能修改） | `Core/Src/proto_app.c`、`README.md`、`docs/完工前总排查_2026-11-24.md`、`docs/T2_插补器逐行导读.md`、`docs/T4_MPU6050_说明.md`、根 `plan.md`、`rm_arm/docs/plan.md` | 用户明确选择“停止四路 PWM，全部失能”。`on_estop()` 在停插补/hold 后循环 `arm_output_enable(j,0)` 关闭 J1–J4；CCR 保留但不再输出脉冲。`0x21=3` 只解锁，不自动恢复 PWM，后续新目标/回零或 `0x31` 显式 EN 才恢复。传感器丢线仍保持最后脉宽，与急停分开。同步修改 §4 定案、§9 验收项与相关说明 | 未提交 | ✅ Debug/Release `--clean-first` 后增量复核 `exit=0`：FLASH **46212/44044 B**，RAM **8624 B**；8 套主机单测全过；`git diff --check` 通过。构建树含另一会话最新 J1 LUT 改动 | ❌ 未烧录、未复位、未上板；板上仍是 12:31 PB0 回退版 |
 | 2026-11-29 17:37 | 当前会话（急停链路实测） | 新增 `rm_arm/build/probe_estop.ps1`、`rm_arm/build/cdc_estop_20261129_173742.bin`、`*_frames.csv`、`*_summary.json`、根 `plan.md`、`rm_arm/docs/plan.md` | 用户清除故障并退出 ArmHost 后接管 COM5，只发送一次 `A5 22 01 01 36`。急停前状态 `0x20`、bit2=0；发送后约 20.4 ms 状态变 `0x24`、bit2=1，之后 140/140 帧保持 bit2=1，CRC 0，四关节角保持不变。证明 0x22 已被板上现行固件接收；当前行为与 §4 定案一致：停插补/hold、保持最后脉宽，不关闭 PWM | 未提交 | 未改固件，无需重编；新增 PowerShell 抓包脚本 | 未烧录、未复位、未发送运动/回零/校准指令 |
 | 2026-11-29 17:36 | 当前会话（J1 七点分段标定） | 新增 `Core/Inc/arm_base_cal.h`、`Core/Src/arm_base_cal.c`、`tests/arm_base_cal_selftest.c`；修改 `Core/Src/arm_joint.c`、`Core/Inc/arm_cfg.h`、`Core/Src/proto_app.c`、`CMakeLists.txt`、`README.md`、根 `plan.md`、`docs/plan.md` | 用户：“这个编码器它是斜的，它还偏心，它有误差，所以你的增益要分段”。按最新负侧点 `−180→−195 / −145→−160 / −90→−98 / −45→−62`（“百度−45”按“摆到−45”理解）与旧正侧点 `0→+15 / +90→+160 / +145→+200`，在旧线性常数前提下反推 raw=`311.378328 / 285.127672 / 238.626509 / 211.625834 / 153.874391 / 45.121672 / 15.120922`。新增七节点 raw→机械角分段线性 LUT，接入 `base_read_deg()`；段内插值、表外最近端外推，PID 仍用机械角。**本条取代 16:55/16:56 的六点分析与候选常数**；旧 ZERO/SCALE/SIGN 仅留作历史反推。正侧旧点、目测基准与两端硬限位仍待独立复测 | 未提交 | ✅ Debug/Release `--clean-first exit=0`：本会话 LUT 单独构建 FLASH **46192/44028 B**；当前共享树（含 17:43 急停失能）重建 FLASH **46212/44044 B**，RAM **8624 B**；8 套主机单测 **28/40/21/16/33/53/1622/8** 全过 | ❌ 未烧录、未上板、未移动机械臂；板上最后确认仍为 12:31 PB0 回退版 |
@@ -680,7 +699,7 @@ J1 当前已是 **360° 连续舵机 + AS5600 + PID 闭环**（`.kind = ARM_JOIN
 
 ---
 
-## 9. 待办清单（截至 2026-11-29 17:44）
+## 9. 待办清单（截至 2026-11-29 21:56）
 
 > **当前原则：停止继续优化。** 只做总排查复测、已证实缺陷修补、文档一致性收尾与交付物。T5b/T6/A2 默认不做。
 
@@ -691,26 +710,26 @@ J1 当前已是 **360° 连续舵机 + AS5600 + PID 闭环**（`.kind = ARM_JOIN
 - [ ] **PB0 上电 USB 文本窗口**：按住 PB0 上电，最多等 USB 枚举 5 s；成功后 CDC 输出 UTF-8 完整自检与持续状态，不启动 PWM/协议；未枚举则回正常启动。ArmHost 与串口助手不能同时抢 CDC COM。
 - [ ] **T1**：500/1500/2500 µs 三档量 `PA0/PA1/PA2/PA3`，判据 `V≈3.3×脉宽/20000`；确认 TIM2 CH1–CH4 均为 PWM Generation，而不是 Forced Output 恒 3.3 V。
 - [ ] **T2/T3**：确认插补 **200 Hz**（5 ms）、上报 **50 Hz**；三档 profile、0x21=2、上电自动回零、回零中发 0x20 打断、bit1 在停稳后才清零。
-- [ ] **J1 LUT 复验（未烧）**：先取得用户明确烧录授权；烧录后保持舵机电源关闭，用独立角度基准复测 7 个节点，重点确认 `0/+90/+145` 旧点是否仍成立、`−180/+145` 是否真是机械硬限位。当前“摆到 X°”是目测，不能作为最终标定验收；`ARM_BASE_DIAG_RAW=1` 时禁止下发 `0x20`。
+- [ ] **J1 LUT 复验（恢复版已烧，USB 已恢复，MPU6050 间歇故障挡住）**：2026-11-30 14:18 已把恢复版 `66EC43B1…` 重烧并校验；14:43 COM5 恢复，手动模式 `0x10` bit0=0 已确认。14:54 舵机上电后 J1 从 71.5° 动到 26.5°，证明 J1 舵机/AS5600 能响应；随后状态在 `0x20`/`0x34` 间跳，`0x34` = bit2+bit4，判断 MPU6050/I²C1 间歇掉线，故障把插补停在 26.5°。**先关舵机电源，查 MPU6050 的 SDA/SCL/3.3V/GND、舵机与 MCU 共地及走线干扰；目标仍是 0，不要直接再上电。** 等 `0x10` 的 bit2/bit4 消失后再发小目标；J1 正常后用独立角度基准复测 7 个节点，重点确认 `0/+90/+145` 旧点是否仍成立、`−180/+145` 是否真是机械硬限位。当前“摆到 X°”是目测，不能作为最终标定验收；`ARM_BASE_DIAG_RAW=1` 时禁止下发 `0x20`。
 - [ ] **J1 限位**：目标 +145、实测约 +150 时能往回拉；目标 −180、实测约 −185 时能往回拉；静止阈值 2.0° 与死区 1.5° 不打架。
 - [ ] **0x34**：官方点 `(100,0,0)/(60,80,0)` 可达；`(0,0,200)` 回 0x02；`(0,0,0)` 回 0x04；关节限位回 0x05 且**不脏目标**。
 - [ ] **故障安全**：MPU 已连后拔 SDA，1 s 内停插补/hold、保持最后脉宽、bit2+bit4 置位；插回不自动续跑，需新 0x20。急停 `0x22=1` 关闭四路 PWM、锁 bit2；`0x21=3` 只解锁、不自动恢复 PWM，需新目标/回零或 `0x31` 显式 EN。注意 SG90 失能后机械臂可能下垂。
 - [ ] **AS5600 读失败**：拔 SDA/断编码器后 J1 当拍输出 1500、bit4 置位；对外角保持上次成功值，不能出现 −100/−200 假角。注意当前不自动置 bit2。
 - [ ] **I²C 拆分 A/B**：USB-only、舵机断电时插拔 AS5600，分别观察状态频率、J1 跳动与 MPU 数据；再各自长跑 100 kHz，统计 bit4/NACK/重启。
-- [ ] **400 kHz 整改（必做）**：规范线短/上拉/连接器后，把两路宏改回 400000u，做 400 kHz 波形、长跑与拔线回归；当前 100 kHz 是任务书 T4 的已知不符合项，不是可选项。
+- [ ] **100 kHz 总线回归**：两路 I²C 已与学长沟通接受；检查线短/上拉/连接器，做 100 kHz 波形、长跑与拔线回归，确认稳定，不再把改回 400 kHz 列为必做项。
 - [ ] **实读 RAM / 最终尺寸**：ST-Link 可用后再记录实际栈顶/剩余 RAM；主机 size 输出与链接报告口径分开写。
 
 ### 9.2 P1：交付物与答辩材料
 
-> **2026-11-29 验收审查新增阻断项**：J2/J3 当前 MG90S，不符合统一 SG90；两路 I²C 当前 100 kHz，不符合 400 kHz；MPU 掉线保留 PWM、AS5600 失败只停 J1/bit4，不符合停止输出与 bit2+bit4 语义。以上均为真实源码/硬件状态，需实际整改或明确承认不达标，不能只改文档。
+> **2026-11-29 21:56 口径修订**：J2/J3 的 MG90S 与两路 I²C 的 100 kHz 均已与学长沟通接受，任务书原文差异保留说明；MPU 掉线保留 PWM、AS5600 失败只停 J1/bit4 仍未满足停止输出与 bit2+bit4 语义，继续整改。视频本轮不需要。
 
-- [ ] **系统设计说明 1~2 页**：框图、200 Hz 插补/50 Hz 上报、J1 PID、故障策略、关键取舍。**草稿已生成并进入本轮提交**：`docs/design_spec_5_3_draft_editable_2026-11-29.docx/.pdf`；待补 BOM 实花、官方原理图截图、检查表实测值与实测臂长后才可转终稿。
-- [ ] **BOM 与实际花销**：`COST.md` 已建立，含 Blue Pill、舵机、AS5600、MPU6050、电源、线材与试错/返工栏目；金额待账单回填。
-- [ ] **《供电与接口安全检查表》**：3.3 V 传感器、5 V 舵机、共地、上拉、堵转处置；急停关闭四路 PWM，SG90 失去保持力，演示/验收前必须托住机械臂。**草稿已生成**：`docs/power_interface_safety_checklist_draft_editable_2026-11-29.docx/.pdf`；电压/电流、上拉、保护器件、稳压型号等实测项仍为“待测”。
-- [ ] **标注过的原理图截图**：`docs/SCHEMATIC_CHECKLIST_2026-11-29.md` 已列出待标网络；所选板官方/对应版本原理图截图仍缺。
-- [ ] **验收资料索引**：`docs/ACCEPTANCE_REVIEW_2026-11-29.md` 已逐项标出已有材料、证据边界与 P0/P1 缺口。
-- [ ] **演示视频 ≤5 min + README 链接**：T0~T5a 顺序，机械臂与上位机同框；T4 必须拍拔线进安全态。
-- [ ] **实测运动学模型**：量肩→肘、肘→夹爪，核对固件 `L1=43/L2=105` 与 ArmHost 的 105/95/42/44；不统一前不要把 ArmHost 末端 mm 当固件真值。
+- [ ] **系统设计说明 1~2 页**：框图、200 Hz 插补/50 Hz 上报、J1 PID、故障策略、关键取舍。**草稿已生成**：`rm_arm/docs/design_spec_5_3_draft_editable_2026-11-29.docx/.pdf`；待补花销汇总、开发板原理图截图与检查表实测值后才可转终稿。
+- [ ] **BOM 与实际花销**：`rm_arm/COST.md` 已建立，含 Blue Pill、舵机、AS5600、MPU6050、电源、线材与试错/返工栏目；已知支出不少，总花销尚未汇总。
+- [ ] **《供电与接口安全检查表》**：3.3 V 传感器、5 V 舵机、共地、上拉、堵转处置；急停关闭四路 PWM，SG90 失去保持力，演示/验收前必须托住机械臂。**草稿已生成**：`rm_arm/docs/power_interface_safety_checklist_draft_editable_2026-11-29.docx/.pdf`；电压/电流、上拉、保护器件、稳压型号等实测项仍为“待测”。
+- [ ] **标注过的原理图截图**：`rm_arm/docs/SCHEMATIC_CHECKLIST_2026-11-29.md` 已列出待标网络；用户已确认图片为开发板原理图，但当前消息未提供可读取附件，待重新上传并贴入。
+- [ ] **验收资料索引**：`rm_arm/docs/ACCEPTANCE_REVIEW_2026-11-29.md` 已逐项标出已有材料、证据边界与 P0/P1 缺口。
+- [x] **演示视频**：用户确认本轮不需要，不列为待补。
+- [ ] **运动学模型核对**：臂长已量并记录于 `rm_arm/Core/Inc/arm_cfg.h`（L1=43 mm、L2=105 mm，含夹爪）；只核对 ArmHost 的 105/95/42/44 模型，其他具体尺寸未量。
 - [ ] **报告骨架 / 测试记录归档**。
 
 ### 9.3 合规收尾
@@ -738,10 +757,10 @@ J1 当前已是 **360° 连续舵机 + AS5600 + PID 闭环**（`.kind = ARM_JOIN
 
 ### 9.6 明确搁置 / 未决
 
-- **T5b Custom HID、T6 四态状态机、A2 自制手柄**：默认砍掉，除非用户重新排序。
+- **T5b Custom HID、T6 四态状态机、A2 自制手柄**：默认砍掉，除非用户重新排序。**T6 完整迁移表已于 2026-11-29 21:36 由用户确认暂不做；2026-11-30 仅按用户要求新增 `app_get_state()` 统一读取，不新增迁移层，不要把它当成 T6 已恢复。**
 - **MPU6050 pitch 末端俯仰外环**：当前没有实现；J2/J3/J4 也没有独立位置反馈，不能给它们套“假反馈 PID”。只有用户明确要求才重新评估 pitch 外环。
 - **KEY/LED 引脚已定案（2026-11-28）**：KEY=PB0（下拉、高有效），LED=PC13（板载、低有效），PB0 按住上电进入 CDC 文本模式；最多等 USB 枚举 5 s，不启动 PWM；5 s 未枚举则回正常启动。
-- **四舵机供电 / 机械装配的最新状态**：最后确认的板上固件是 2026-11-29 12:31 烧录校验并软件复位的 PB0 回退版（旧 J1 线性换算），功能未复测；本次七点 LUT 未烧录。四路信号线 PA0–PA3、KEY=PB0、LED=PC13。每次上电前重新核对独立电源、共地、线序，舵机电源先保持关闭。
+- **四舵机供电 / 机械装配的最新状态**：当前板上固件是 2026-11-30 14:18 烧录校验并复位的 J1 七点 LUT + 急停失能 + `if (s_mode != PROTO_MODE_MANUAL)` 恢复版；复位后 COM5 无法打开，功能未复测。四路信号线 PA0–PA3、KEY=PB0、LED=PC13。每次上电前重新核对独立电源、共地、线序，舵机电源先保持关闭。
 
 ---
 
@@ -790,7 +809,7 @@ D:\STM32CubeCLT_1.22.0\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe `
 3. 当前只做：上机复测、已证实缺陷修补、文档收尾、交付物。**不要继续加功能或调参“优化”。**
 4. 改代码必须编译 + 相关单测 `exit=0`；没有硬件就写“未上板”，不能写“实测通过”。
 5. 在 §8 追加一行，并同步根 `plan.md` 与 `docs/plan.md`；提交只按明确文件路径，禁止 `git add -A`。
-6. 推翻 §4 的决定、打开前馈、改 J1 几何/坐标、把当前 100 kHz 改回 400 kHz、改 CDC 文本/二进制边界，**先问用户**。
+6. 推翻 §4 的决定、打开前馈、改 J1 几何/坐标、把当前已沟通接受的 100 kHz 或 MG90S 改回任务书原配置、改 CDC 文本/二进制边界，**先问用户**。
 
 ### 11.1 当前 PID / 传感器事实（不要再照旧交接做）
 
@@ -806,7 +825,7 @@ D:\STM32CubeCLT_1.22.0\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe `
 
 - 主控是 **Blue Pill**；野火双 USB 板已停用。接线只看 `README.md` §1.1，不看 §6.5 的旧板载 KEY/LED 表。
 - 正常启动由 `app_init()` 选择模式：PB0 低电平时 `app_startup_run()` 立即自检并启动 PWM，文本只走 PA9/PA10（115200），UART 保持可用，CDC 直接进入二进制协议。PB0 高电平时最多等 USB 枚举 5 s，成功则用 CDC UTF-8 逃课模式查看完整自检与持续状态、不启动 PWM/协议，失败则回正常启动。
-- 上机顺序：**先按 PA0–PA3 / PB0 / PC13 断电改线并检查** → 用户明确授权后烧录 → USB-only 确认 CDC/KEY/LED 与 AS5600 插拔 A/B → 舵机电源关闭量四路 PWM → 插一个舵机试方向/中位 → 独立供电后四轴 → 线材整改后改回 400 kHz 并做长跑/波形/拔线回归。
+- 上机顺序：**先按 PA0–PA3 / PB0 / PC13 断电改线并检查** → 用户明确授权后烧录 → USB-only 确认 CDC/KEY/LED 与 AS5600 插拔 A/B → 舵机电源关闭量四路 PWM → 插一个舵机试方向/中位 → 独立供电后四轴 → 保持已沟通接受的 100 kHz，做长跑/波形/拔线回归。
 - 完整判据在 §9.1；复测只覆盖最新版，旧 §6.1~§6.4 记录不能代替。
 
 ### 11.3 用户学习与注释约定
@@ -818,7 +837,7 @@ D:\STM32CubeCLT_1.22.0\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe `
 ### 11.4 提交与交付
 
 - commit body 末尾保留 `AI:` 与 `Verified:`；`AI.MD` 每条 AI 辅助提交一行，当前行哈希先写 `**本条**`，下一笔再回填。
-- 当前待交付：设计说明/BOM/安全检查表草稿已进入本轮提交；仍缺账单金额、所选板原理图截图、安全检查实测值、演示视频链接、实测臂长与最新版上板回归；不要虚构已完成。
+- 当前待交付：设计说明/BOM/安全检查表草稿已提交，本轮口径修订未提交；仍缺花销汇总、重新提供的开发板原理图图片、安全检查实测值与最新版上板回归。臂长已量并记录代码；视频本轮不需要；不要虚构已完成。
 
 ---
 

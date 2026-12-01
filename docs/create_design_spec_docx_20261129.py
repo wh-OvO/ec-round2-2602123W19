@@ -80,37 +80,37 @@ def design_doc():
     doc=Document();setup(doc,'5.3 设计说明（草稿）')
     para(doc,'5.3 设计说明（草稿）',18,True,INK,0,1)
     para(doc,'Page 1：硬件系统 / 供电边界 / 四轴插补',9,False,MUTED,0,3)
-    para(doc,'草稿，不可直接作为终稿：缺实际花销、开发板官方原理图/截图、安全检查实测值与实测臂长。J2/J3 型号、I²C 100kHz 与故障语义为已知不符合项。T6 未完成，状态图仅作补充。',8.5,False,RED,0,3)
+    para(doc,'草稿，不可直接作为终稿：缺花销汇总、开发板原理图截图与安全检查实测值。臂长已记录代码；100kHz 与 MG90S 已沟通接受；故障语义仍待整改。T6 未完成，状态图仅作补充。',8.5,False,RED,0,3)
     heading(doc,'1. 系统框图')
     add_pic(doc,ROOT/'system_block_diagram.png',12.8)
-    para(doc,'控制与通信：ArmHost ↔ USB CDC ↔ STM32F103C8T6；执行：TIM2 CH1～CH4 → PA0～PA3 → J1～J4；传感：MPU6050 接 I²C1，AS5600 接 I²C2，当前均 100 kHz（不符合 400 kHz）；J2/J3 当前 MG90S（不符合统一 SG90）；数字/传感器 3.3 V 与舵机独立 5 V 分离，仅共地。',8.5,False,INK,0,1)
+    para(doc,'控制与通信：ArmHost ↔ USB CDC ↔ STM32F103C8T6；执行：TIM2 CH1～CH4 → PA0～PA3 → J1～J4；两路 I²C 均 100 kHz，J2/J3 为 MG90S，均已与学长沟通接受；数字/传感器 3.3 V 与舵机独立 5 V 分离，仅共地。',8.5,False,INK,0,1)
     heading(doc,'2. 插补算法与参数')
     add_pic(doc,ROOT/'interpolation_algorithm.png',12.8)
     para(doc,'核心：τ=t/T，q_j=q0_j+(qT_j−q0_j)s(τ)，四轴共用同一 s(τ) 保证同起同停；新目标从当前实际角续接。插补 5 ms/200 Hz，上报 20 ms/50 Hz，PWM 20 ms/50 Hz，TRAP r=0.2，回零 T=800 ms，最多补 3 拍。',8.5,False,INK,0,1)
     doc.add_page_break()
 
     para(doc,'优先级、采购与交付缺口',16,True,INK,0,1)
-    para(doc,'Page 2：调度顺序 / 关键取舍 / BOM 待填',9,False,MUTED,0,3)
+    para(doc,'Page 2：调度顺序 / 关键取舍 / BOM 待汇总',9,False,MUTED,0,3)
     heading(doc,'3. 优先级与关键取舍')
     add_pic(doc,ROOT/'priority_scheduling.png',16.5)
     para(doc,'• 裸机单循环：MPU 健康检查 → 传感器故障保护 → dispatch → 上电回零 → 5 ms 插补/关节 tick → 20 ms 状态/1 Hz 心跳 → 超时标志。',8.5,False,INK,0,1)
     para(doc,'• 安全保护 > 命令/模式转换 > 周期控制 > 遥测/日志；USB ISR 只维护环形缓冲，不直接写 PWM。',8.5,False,INK,0,1)
     para(doc,'• 急停关闭四路 PWM 并锁存；0x21=3 只解锁。MPU 丢线保持最后脉宽、AS5600 故障仅停 J1/bit4，均不符合任务书停止输出与 bit2+bit4 要求。0x20 越限钳位执行，0x34 越限拒绝。',8.5,False,INK,0,2)
-    heading(doc,'4. 采购清单与实际花销（待用户据账单填写）')
+    heading(doc,'4. 采购清单与实际花销（待汇总）')
     table(doc,['物料','型号/规格','数量','用途','单价(元)','实付(元)'],[
-        ['主控板','STM32F103C8T6 Blue Pill','1','控制/通信','待填','待填'],
-        ['舵机','J1/J4 SG90，J2/J3 MG90S（不合规）','4','机械臂','待填','待填'],
-        ['磁编码器','AS5600','1','J1 角度反馈','待填','待填'],
-        ['IMU','MPU6050','1','倾角/安全态','待填','待填'],
-        ['舵机电源','12V→MP1584→5V（现场）','1套','独立供电','待填','待填'],
-        ['线材/电阻/电容','含试错、返工、重复采购','若干','接线/上拉/去耦','待填','待填'],
+        ['主控板','STM32F103C8T6 Blue Pill','1','控制/通信','待汇总','待汇总'],
+        ['舵机','J1/J4 SG90，J2/J3 MG90S（已沟通接受）','4','机械臂','待汇总','待汇总'],
+        ['磁编码器','AS5600','1','J1 角度反馈','待汇总','待汇总'],
+        ['IMU','MPU6050','1','倾角/安全态','待汇总','待汇总'],
+        ['舵机电源','12V→MP1584→5V（现场）','1套','独立供电','待汇总','待汇总'],
+        ['线材/电阻/电容','含试错、返工、重复采购','若干','接线/上拉/去耦','待汇总','待汇总'],
     ],[2.5,5.0,1.3,3.5,2.2,2.2],8.0)
     heading(doc,'5. 附件与缺口')
-    para(doc,'1. 实际单价/实付/试错返工金额：COST.md 已建立，金额待账单回填，禁止编数。',8.5,False,INK,0,0)
-    para(doc,'2. 所选 Blue Pill 官方原理图 PDF 或官方链接，并截图标注 VBUS/5V/3V3/NRST/BOOT0 与本工程 IO。',8.5,False,INK,0,0)
+    para(doc,'1. 花销汇总：COST.md 已建立；已知支出不少，金额尚未核算，禁止编数。',8.5,False,INK,0,0)
+    para(doc,'2. 用户已确认图片为开发板原理图；当前附件未读取到，待重新提供并标注 VBUS/5V/3V3/NRST/BOOT0 与本工程 IO。',8.5,False,INK,0,0)
     para(doc,'3. 《供电与接口安全检查表》实测值：各轨电压/电流、空闲 I²C 电平、上拉、保护器件、上电顺序。',8.5,False,INK,0,0)
-    para(doc,'4. 实测臂长与 ArmHost 几何参数核对；当前 L1=43/L2=105 与上位机 105/95/42/44 尚未统一。',8.5,False,INK,0,0)
-    para(doc,'5. 最新固件上板回归结果；七点 LUT、急停失能和新接线仍未完成整套复测；型号、400kHz 与故障语义需先整改。',8.5,False,INK,0,0)
+    para(doc,'4. 臂长已量并写入 arm_cfg.h：L1=43 mm、L2=105 mm（含夹爪）；其他具体尺寸未量。ArmHost 的 105/95/42/44 仍待核对。',8.5,False,INK,0,0)
+    para(doc,'5. 最新固件上板回归：七点 LUT、急停失能、新接线与故障语义待复测；演示视频本轮不需要。',8.5,False,INK,0,0)
     para(doc,'附件：供电与接口安全检查表（草稿）；现状状态转换图（补充，非 T6 完成证明）。',8.0,False,MUTED,2,0)
     doc.save(ROOT/'design_spec_5_3_draft_editable_2026-11-29.docx')
 
