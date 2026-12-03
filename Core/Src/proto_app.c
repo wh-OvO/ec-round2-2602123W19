@@ -66,6 +66,8 @@
  *                          ② 位置型关节的脉冲已经由 arm_pwm 的 power_on_us() 先写成零位了，
  *                             再等一拍让它真的到位
  *                          ③ USB 枚举完，别在上位机还没连上时自己先动起来
+ *                          演示期曾试过放宽到 1500ms，发现拍打来自上电写 home 本身，
+ *                          延迟只是把 bit1 推后，已按用户要求滚回 500ms。
  *                          底座那一路是 VEL 关节（360° 连续舵机），回零靠 PID 去追，
  *                          所以"500ms 之后**开始**" ≠ "500ms 之后**到位**"，
  *                          到位由 800ms 的插补保证。
@@ -104,6 +106,11 @@
 #  error "状态帧周期必须是插补周期的整数倍，否则 0x10 的节拍会抖"
 #endif
 
+/* 为什么不再给 1000/20、1500/20 加 #error：
+ * 这两个整除关系只影响“撞拍相位”，不影响正确性。心跳和状态帧撞在同一拍，
+ * 最坏只是心跳晚 1~2ms 补发；上电延迟更不是“每 N 个状态帧做一次”的包含关系，
+ * 它只是一个独立倒计时。把它们写成硬约束，反而把“撞拍”从巧合变成必须。 */
+
 /* ==========================================================================
  * 状态变量总览（单位 / 归属写清楚，免得又混）
  *
@@ -140,7 +147,8 @@ static uint16_t s_dur_ms;                   /* 本段总时长，单位 ms */
 static uint32_t s_ms_move0;                 /* 本段开始时刻 */
 
 /* 本拍的时间戳。**整个 proto_app_poll() 调用树只读一次时钟**，
- * 一律用它，不许再直接调 HAL_GetTick()。
+ * 除 proto_app_init()/proto_app_poll() 开头取快照、以及对外 proto_app_status()
+ * 包装外，一律用它，不许再直接调 HAL_GetTick()。
  *
  * ★ 为什么非得这样：
  *   move_start() 若自己调 HAL_GetTick() 盖 s_ms_move0，而 interp_tick()
@@ -165,7 +173,7 @@ static uint8_t  s_profile;                  /* 本段速度曲线：PROTO_PROFIL
  * 两者不会同时为 1，也不会同时为 0 之后再变回 1（一次性流程）。 */
 static uint32_t s_ms_boot;                  /* 上电时刻（proto_app_init 里记） */
 static uint8_t  s_boot_home_pending;        /* 1 = 还在等自动回零 */
-static uint8_t  s_boot_home_active;         /* 1 = 自动回零进行中 */
+static uint8_t  s_boot_home_active;         /* 1 = 自动回零已开始且仍拥有模式（人工接管要清） */
 
 /* ---- T3：越界钳位 ----
  * 语义是"最近一条指令有没有越界"，**每条指令重算一次**，不是攒着的报警。
@@ -280,9 +288,8 @@ static int16_t to_x10(float deg)
 /* ------------------------------------------------------------------------- */
 /* 状态位组装（正本 §4.2）                                                   */
 /* ------------------------------------------------------------------------- */
-uint8_t proto_app_status(void)
+static uint8_t status_bits(uint32_t now)
 {
-  const uint32_t now = HAL_GetTick();
   const app_state_t state = app_get_state();
   uint8_t st = 0u;
 
@@ -329,10 +336,17 @@ uint8_t proto_app_status(void)
   return (uint8_t)(st & (uint8_t)~PROTO_ST_RESERVED);   /* bit6~7 必须为 0 */
 }
 
+/* 对外只读包装：没有本拍快照时退回当前 tick。
+ * 状态帧的实际发送走 status_bits(s_now_ms)，不再二次取钟。 */
+uint8_t proto_app_status(void)
+{
+  return status_bits(HAL_GetTick());
+}
+
 /* ------------------------------------------------------------------------- */
 /* 发送 0x10 状态帧                                                          */
 /* ------------------------------------------------------------------------- */
-static void send_status(uint32_t now)
+static void send_status(void)
 {
   uint8_t pl[PROTO_LEN_STATUS];
   uint8_t j;
@@ -356,9 +370,8 @@ static void send_status(uint32_t now)
    * 注意判 healthy：传感器丢了就填 0，不要拿最后一次缓存值硬撑 ——
    * 否则上位机会以为姿态还在，而实际上那已经是几百毫秒前的旧值了。 */
   put_i16(&pl[16], (mpu6050_healthy() != 0u) ? to_x10(mpu6050_pitch_deg()) : 0);
-  pl[18] = proto_app_status();
+  pl[18] = status_bits(s_now_ms);
 
-  (void)now;
   (void)link_send_frame(PROTO_T_STATUS, pl, PROTO_LEN_STATUS);
 }
 
@@ -750,13 +763,16 @@ static void commit_target(uint16_t dur, uint8_t profile)
     s_mode = PROTO_MODE_AUTO;        /* 收到新的目标就退出回零 */
   }
 
-  s_ms_target_rx = HAL_GetTick();
+  s_ms_target_rx = s_now_ms;
   s_to_target    = 0u;
   s_dbg          = 0u;               /* 回到正常控制流，退出调试模式 */
 
   /* 人已经在发目标了 → 取消还没执行的上电自动回零。
-   * 不取消的话，可能出现"上位机正命令它去某处，500ms 到了却被拽回零位"。 */
+   * 不取消的话，可能出现"上位机正命令它去某处，500ms 到了却被拽回零位"。
+   * 已经开始的自动回零也要交出所有权：否则 1.6 段会在新目标走完后
+   * 把 AUTO 强行改回 MANUAL，bit0/bit5 的语义都会坏。 */
   s_boot_home_pending = 0u;
+  s_boot_home_active  = 0u;
 
   /* 重复收到同一个目标也没关系：起点=当前位置、终点=目标，
    * 走过去是 0 位移，无害。 */
@@ -973,20 +989,20 @@ static void on_mode(const proto_frame_t *fr)
       s_mode = PROTO_MODE_MANUAL;
       /* 切模式那一刻重置“收到目标”计时：s_ms_target_rx 只在 commit_target()
        * 里刷新，手动待久一点再进 AUTO，bit5 会当帧就亮（不是 3 秒后）。 */
-      s_ms_target_rx = HAL_GetTick();
+      s_ms_target_rx = s_now_ms;
       s_to_target    = 0u;
       break;
 
     case PROTO_MODE_AUTO:
       s_mode = PROTO_MODE_AUTO;
-      s_ms_target_rx = HAL_GetTick();
+      s_ms_target_rx = s_now_ms;
       s_to_target    = 0u;
       break;
 
     case PROTO_MODE_HOMING:
       s_mode      = PROTO_MODE_HOMING;
-      s_ms_homing = HAL_GetTick();
-      s_ms_target_rx = HAL_GetTick();   /* 同 MANUAL/AUTO：回零不是“没收到目标” */
+      s_ms_homing = s_now_ms;
+      s_ms_target_rx = s_now_ms;   /* 同 MANUAL/AUTO：回零不是“没收到目标” */
       s_to_target    = 0u;
       s_limit_hit    = 0u;              /* 回零不走 store_q_x10，越界位要在这里清，
                                          * 否则 bit2 会粘着上一次的越界 */
@@ -1028,8 +1044,10 @@ static void on_mode(const proto_frame_t *fr)
   s_dbg = 0u;
 
   /* 显式发过**认识**的模式帧 = 人接管了，取消上电自动回零
-   * （尤其是 0x21=1 自动模式：上位机正要自己发目标，别被回零打断） */
+   * （尤其是 0x21=1 自动模式：上位机正要自己发目标，别被回零打断）。
+   * active 也要清：已经开始的自动回零不能再在结束后把模式改回 MANUAL。 */
   s_boot_home_pending = 0u;
+  s_boot_home_active  = 0u;
 }
 
 static void on_estop(const proto_frame_t *fr)
@@ -1063,7 +1081,7 @@ static void on_heartbeat(const proto_frame_t *fr)
     return;
   }
 
-  s_ms_hb_rx = HAL_GetTick();
+  s_ms_hb_rx = s_now_ms;
   s_to_hb    = 0u;
 
   /* 正本 §4.6：**原样回发**，不是回自己的计数器 */
@@ -1430,10 +1448,12 @@ void proto_app_poll(void)
 #else
 
     /* ===== MPU6050_REQUIRED == 0：可选件，丢线宽容 =====
-     * MPU 只报 pitch / 做故障检测，不参与运动学；线松时 200ms 就停整臂太敏感。
+     * 2026-12-02 学长同意演示期采用该策略：MPU 只报 pitch / 做故障检测，不参与运动学；
+     * 线松时 200ms 就停整臂太敏感，演示容易被一根杜邦线打断。
      *   丢线 200ms（MPU6050_LOST_MS）→ 只置 bit4 告警，插补继续；
      *   连续 200 + 700 = 900ms        → 才置 bit2、停插补、hold。
      * 短抖能自己过去；真拔线仍在 T4「1 秒内停止」内（留 100ms 余量）。
+     * 这是演示期取舍，不是 T4 最终安全语义；正式严格验收改 MPU6050_REQUIRED=1。
      * 恢复：f=0 清 bit4/bit2，但**不自动接着跑**——必须等新的 0x20，
      * 避免拔插一次就朝几分钟前的旧目标冲过去。
      * 严格模式 MPU6050_REQUIRED==1 不走这里，仍然 200ms 立即停。 */
@@ -1553,7 +1573,7 @@ void proto_app_poll(void)
   if ((now - s_ms_report) >= APP_REPORT_MS)
   {
     s_ms_report = now;
-    send_status(now);
+    send_status();
   }
 
   /* 3) 发 0x23 心跳（1Hz）。我们自己也要发，不能只回不回。 */
