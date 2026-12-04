@@ -358,6 +358,7 @@ USB CDC → proto_link.c → proto_frame.c → proto_app.c
 
 | 功能 | Blue Pill（旧） | 野火板（新） | 说明 |
 |---|---|---|---|
+| ⚠️ | **2026-11-28 起已回退到 Blue Pill**：野火板 3.3 V 轨实测 4.63 V 超标停用。下表是当年迁到野火板时的对照记录，**“野火板（新）”一列不代表现状**，现行接线只看 §0 与 `README.md`。 | | |
 | J1 底座回转 | `PA0` TIM2_CH1 | **`PA15`** TIM2_CH1 | 全重映射 |
 | J2 大臂 | `PA1` TIM2_CH2 | **`PB3`** TIM2_CH2 | 全重映射 |
 | J3 小臂 | `PA2` TIM2_CH3 | **`PB10`** TIM2_CH3 | 全重映射 |
@@ -365,7 +366,7 @@ USB CDC → proto_link.c → proto_frame.c → proto_app.c
 | 按键 KEY | `PB0`（接地，内部上拉） | **`PA0`**（板载 KEY1，**接 3V3**） | **极性反了，代码已翻** |
 | 指示灯 LED | `PC13`（低电平亮） | **`PA1`**（板载 LED_R，低电平亮） | 极性相同，代码没动 |
 | MPU6050 | `PB6`/`PB7` I²C1 | `PB6`/`PB7` I²C1 | **没动** |
-| 日志串口 | `PA9`/`PA10` USART1 | `PA9`/`PA10` USART1 | **没动**，而且现在板载 CH340 直连，不用再外接 TTL |
+| 日志串口 | `PA9`/`PA10` USART1 | `PA9`/`PA10` USART1 | **没动**；野火板有板载 CH340C 可直接看日志，**Blue Pill 没有，必须外接 USB-TTL** |
 | USB CDC | `PA11`/`PA12` | `PA11`/`PA12` | **没动** |
 
 **为什么选全重映射而不是改用 TIM3**：`arm_pwm.c` 里 8 处 `htim2`、`s_channel[]`、通道号
