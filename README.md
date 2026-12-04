@@ -115,6 +115,7 @@ STM32_Programmer_CLI -c port=SWD -w build\Debug\rm_arm.elf -v -rst
 | `tools/arm_probe.py` | `python tools/arm_probe.py status\|zero\|lut --port COM5` | 抓 `0x10` 状态帧的串口探针。`status`：当前四轴 q / tgt、pitch、status 位、帧率、CRC 错计数；`zero`：T3 断电重启后的零位复现；`lut`：J1 逐点标定，需跑在打开 `ARM_BASE_DIAG_RAW=1` 的固件上才能读到 raw。**先关 ArmHost** —— 同一个 COM 口不能两处同时打开 |
 | `tools/verify_lut.py` | `python tools/verify_lut.py` | 离线复算 `arm_base_cal.c` 的 LUT + `ARM_BASE_RAW_OFFSET`：当前 11 个标定点误差 **0.00**、单调递减、接缝（raw 359.9 ↔ 0.1）差 **0.15°**、超差 **0** |
 | `tools/_fix_comments.py` | 一次性脚本 | 注释同步（`−180` 口径 → 实测 `−145`），已执行完毕，仅作留痕 |
+| `tools/verify_a.py` | `python tools/verify_a.py --port COM5 [--only t1\|t2\|t3]` | A 类实测：T1 脉宽分辨率、T2 四轴同起同停、T3 越界钳位。量的是固件算出的 CCR（`0x32` 回读）、状态位与时间戳，**舵机可以不通电**。复用 `arm_probe.py` 的建帧与解析 |
 
 原始采集留在 `tools/calib_out/`：`trace_20261204_2153.csv`（240 s 原始角采样，474 行，raw 156.2 → 176.2）、`lut_measured_2026-12-04.csv`（第一轮手记的 7 点 raw，与最终采用表相差 2～14°，**不是**当前 LUT 的数据源，仅作精度披露留证）。
 
