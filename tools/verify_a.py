@@ -96,7 +96,8 @@ def test_t1(p):
 
     for ch in (1, 2, 3):
         dmin, dmax, umin, umax = CAL[ch]
-        us_per_step = (umax - umin) / (dmax - dmin) * 0.1
+        us_per_deg = (umax - umin) / (dmax - dmin)
+        us_per_step = us_per_deg * 0.1
         print(f"\n[{NAMES[ch]}] 标定 {umin}~{umax} µs / {dmin}~{dmax}° "
               f"→ 0.1° = {us_per_step:.2f} µs")
 
@@ -118,8 +119,8 @@ def test_t1(p):
 
         # 每步目标 ≈1.5 µs。J4 的 0.1° 只有 0.083 µs，会被整数量化吃掉，
         # 所以按各自斜率反算步进角度，避免把"测试步进选小了"误判成固件分辨率不足。
-        step = max(0.1, round(1.5 / us_per_step, 1))
-        print(f"  步进取 {step}°（≈{step * us_per_step:.2f} µs/步）")
+        step = max(0.1, round(1.5 / us_per_deg, 1))
+        print(f"  步进取 {step}°（≈{step * us_per_deg:.2f} µs/步）")
 
         # 连走 3 步
         steps = []
@@ -167,8 +168,15 @@ def test_t2(p):
     send_motion(p, [0, 90, 90, 60], 200)
     time.sleep(0.6)
 
-    # 大跨度，四路都要走
-    tgt = [-100.0, 140.0, 40.0, 110.0]
+    # J1 是闭环，舵机没电时实测角永远到不了目标 ⇒ 全局 bit3 会一直置位，
+    # 用它判断"同停"就永远等不到。所以把 J1 目标设成它当前的实测值，
+    # 让 J1 不参与这次运动，bit3 只由 J2/J3/J4 三路决定。
+    fr0 = collect(p, 0.4)
+    q1_now = round(fr0[-1][1][0], 1) if fr0 else 0.0
+    print(f"  J1 锁在当前实测 {q1_now}°（不参与运动）")
+
+    # 大跨度，三路都要走
+    tgt = [q1_now, 140.0, 40.0, 110.0]
     p.write(build_frame(T_MOTION, motion_pl(tgt, 1200)))
     p.flush()
 
