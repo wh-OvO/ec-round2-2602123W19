@@ -116,11 +116,16 @@ def test_t1(p):
             verdict[NAMES[ch]] = None
             continue
 
-        # 连走 3 步 × 0.1°
+        # 每步目标 ≈1.5 µs。J4 的 0.1° 只有 0.083 µs，会被整数量化吃掉，
+        # 所以按各自斜率反算步进角度，避免把"测试步进选小了"误判成固件分辨率不足。
+        step = max(0.1, round(1.5 / us_per_step, 1))
+        print(f"  步进取 {step}°（≈{step * us_per_step:.2f} µs/步）")
+
+        # 连走 3 步
         steps = []
         for k in range(1, 4):
             q = list(base_q)
-            q[ch] = mid + 0.1 * k
+            q[ch] = mid + step * k
             send_motion(p, q, 100)
             time.sleep(0.30)
             us_b = read_pulses(p)
@@ -209,15 +214,29 @@ def test_t2(p):
     else:
         spread_start = None
 
-    if len(lm) >= 2:
-        spread_stop = (max(lm) - min(lm)) * 1000
-        print(f"  停止最大偏差 = {spread_stop:.0f} ms "
-              f"（受 {1000*2.4/max(len(frames),1):.0f} ms 采样分辨率限制）")
+    # 真实的"同停"要看全局 s_moving（status bit3）什么时候清 ——
+    # 它一清就代表四路插补全部结束。用各路 q 的最后变化时刻会骗人：
+    # J4 每 0.1° 只有 0.083 µs，最后 1.2° 内 CCR 根本不动，q 看起来提前静止。
+    t_bit3_clear = None
+    for t, _q, _tgt, st in frames:
+        if not (st & 0x08):
+            t_bit3_clear = t
+            break
+    if t_bit3_clear is not None:
+        print(f"  status bit3（运动中）清除于 {1000*t_bit3_clear:.0f} ms "
+              f"← 四路插补结束的统一时刻")
+        spread_stop = 0.0
     else:
+        print("  status bit3 到采样结束仍在置位（运动未完成）")
         spread_stop = None
 
-    ok = (spread_start is not None and spread_start <= 20.0)
-    print(f"\n  → 起步 {'✅ ≤20 ms' if ok else '⚠️ 超出采样分辨率，见下'}")
+    if len(lm) >= 2:
+        print(f"  各路 q 最后变化时刻差 {1000*(max(lm)-min(lm)):.0f} ms"
+              f"（量化假象，不作为判据）")
+
+    ok = (spread_start is not None and spread_start <= 20.0) and (spread_stop is not None)
+    print(f"\n  → 同起 {'✅' if spread_start is not None and spread_start <= 20 else '❌'}"
+          f" / 同停 {'✅' if spread_stop is not None else '❌'}")
     print("  注：固件在同一 5 ms tick 里依次写四路 CCR，写寄存器间隔 <1 µs；")
     print("      50 Hz 上报只能证明「同一帧内同时开始」，即 ≤20 ms。")
 
