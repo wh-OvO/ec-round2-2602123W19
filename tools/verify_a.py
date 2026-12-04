@@ -296,11 +296,131 @@ def test_t3(p):
     return results
 
 
+# ---------------------------------------------------------------------------
+# T4 拔 SDA 故障注入
+# ---------------------------------------------------------------------------
+def test_t4(p, seconds=45.0):
+    print("\n" + "=" * 60)
+    print(f"T4 故障注入监控（{seconds:.0f} 秒）")
+    print("=" * 60)
+    print("请在监控开始后拔掉 MPU6050 的 SDA（PB7），停 8 秒左右再插回。")
+    print("我会记录每个状态位变化的精确时刻。\n")
+
+    rd = FrameReader(p)
+    t0 = time.time()
+    prev_key = None
+    events = []
+    frames = []
+
+    while time.time() - t0 < seconds:
+        rd.pump()
+        for t, pl in rd.take():
+            if t == T_STATUS and len(pl) == LEN_STATUS:
+                s = parse_status(pl)
+                dt = time.time() - t0
+                frames.append((dt, s["status"]))
+                if s["status"] != prev_key:
+                    if prev_key is not None:
+                        print(f"[{dt:6.2f}s] {decode_st(s['status'])}"
+                              f"   q1={s['q'][0]:6.1f}  pitch={s['pitch']:5.1f}")
+                    events.append((dt, s["status"]))
+                    prev_key = s["status"]
+        time.sleep(0.004)
+
+    print(f"\n共 {len(frames)} 帧，{len(events)} 次状态变化")
+
+    # 关键量：从最后一个正常帧到第一个故障帧的间隔 = 固件检测延迟
+    fault_bit = 0x10
+    first_fault = None
+    last_ok = None
+    for dt, st in frames:
+        if st & fault_bit:
+            first_fault = dt
+            break
+        last_ok = dt
+
+    if first_fault is not None and last_ok is not None:
+        delay_ms = (first_fault - last_ok) * 1000
+        print(f"\n首个故障帧 {first_fault:.2f}s，之前最后正常帧 {last_ok:.2f}s")
+        print(f"→ 检测延迟 ≈ {delay_ms:.0f} ms（判据：拔线后 1 s 内上报）"
+              f"  {'✅' if delay_ms <= 1000 else '❌'}")
+
+    # 恢复：故障位最后一次消失
+    last_fault = None
+    recovered = None
+    for dt, st in frames:
+        if st & fault_bit:
+            last_fault = dt
+        elif last_fault is not None and recovered is None:
+            recovered = dt
+    if recovered is not None:
+        print(f"→ 插回后故障位消失于 {recovered:.2f}s"
+              f"（拔线期间持续 {recovered - last_fault:.2f}s 之后恢复）✅")
+    elif last_fault is not None:
+        print(f"→ 到监控结束故障位仍在置位（{last_fault:.2f}s 起），"
+              f"未观察到自动恢复")
+
+    return events
+
+
+# ---------------------------------------------------------------------------
+# T5a 连续运行
+# ---------------------------------------------------------------------------
+def test_t5(p, seconds=600.0):
+    print("\n" + "=" * 60)
+    print(f"T5a 连续运行监控（{seconds / 60:.0f} 分钟）")
+    print("=" * 60)
+
+    rd = FrameReader(p)
+    t0 = time.time()
+    n = 0
+    fault_frames = 0
+    qmin = [1e9] * 4
+    qmax = [-1e9] * 4
+    last_report = 0.0
+    st_seen = {}
+
+    while time.time() - t0 < seconds:
+        rd.pump()
+        for t, pl in rd.take():
+            if t == T_STATUS and len(pl) == LEN_STATUS:
+                s = parse_status(pl)
+                n += 1
+                st_seen[s["status"]] = st_seen.get(s["status"], 0) + 1
+                if s["status"] & 0x14:      # bit2 故障 或 bit4 I²C
+                    fault_frames += 1
+                for i in range(4):
+                    if s["q"][i] < qmin[i]:
+                        qmin[i] = s["q"][i]
+                    if s["q"][i] > qmax[i]:
+                        qmax[i] = s["q"][i]
+        el = time.time() - t0
+        if el - last_report >= 60.0:
+            print(f"[{el:6.0f}s] 帧 {n} ({n / el:.1f} Hz)  CRC错 {rd.crc_err}  "
+                  f"故障帧 {fault_frames}")
+            last_report = el
+        time.sleep(0.003)
+
+    el = time.time() - t0
+    print(f"\n总帧 {n}，{el:.0f}s → {n / el:.2f} Hz，CRC 错 {rd.crc_err}，"
+          f"故障帧 {fault_frames}")
+    for i in range(4):
+        print(f"  q{i + 1} 范围 {qmin[i]:7.1f} ~ {qmax[i]:7.1f}"
+              f"（跨度 {qmax[i] - qmin[i]:.1f}°）")
+    print(f"  出现过的 status 值：")
+    for st, cnt in sorted(st_seen.items()):
+        print(f"    {decode_st(st)} × {cnt}")
+    ok = (fault_frames == 0) and (rd.crc_err == 0)
+    print(f"\n→ {'✅ 无故障无 CRC 错' if ok else '⚠️ 期间出现故障帧或 CRC 错'}")
+    return ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", default="auto")
     ap.add_argument("--baud", type=int, default=115200)
-    ap.add_argument("--only", default="", choices=["", "t1", "t2", "t3"])
+    ap.add_argument("--only", default="", choices=["", "t1", "t2", "t3", "t4", "t5"])
+    ap.add_argument("--seconds", type=float, default=45.0, help="t4 监控时长")
     args = ap.parse_args()
 
     port = args.port
@@ -310,13 +430,19 @@ def main():
 
     p = open_port(port, args.baud)
 
-    t1 = t2 = t3 = None
+    t1 = t2 = t3 = t4 = None
     if args.only in ("", "t1"):
         t1 = test_t1(p)
     if args.only in ("", "t2"):
         t2 = test_t2(p)
     if args.only in ("", "t3"):
         t3 = test_t3(p)
+    if args.only == "t4":
+        t4 = test_t4(p, args.seconds)
+    if args.only == "t5":
+        test_t5(p, args.seconds)
+        p.close()
+        return
 
     # 收尾：保证不留运动目标
     send_motion(p, [0.0, 90.0, 90.0, 60.0], 300)
